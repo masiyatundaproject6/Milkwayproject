@@ -13,7 +13,7 @@ function getSupabaseConfig(req) {
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
     process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
     req.headers.apikey ||
-    'sb_publishable_GCFJ3Is8t8mdia4gLeHApg_M_3ez9xb'
+    'sb_publishable_DwtZHY9NxTo2ZCl8lnG3qg_EZwJGpDI'
   ).trim();
   return { url: SUPABASE, apiKey };
 }

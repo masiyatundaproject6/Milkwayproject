@@ -21,9 +21,9 @@ function normalizeSupabaseUrl(value) {
 
 const defaults = {
   supabase: {
-    url: envSupabaseUrl || 'https://wpclkhgizbvxuvbhbwzs.supabase.co',
+    url: envSupabaseUrl || 'https://vdyjrnkhdegvcgjzvvdk.supabase.co',
     // Publishable (anon) key — safe in the browser; row-level security protects the data.
-    anonKey: 'sb_publishable_GCFJ3Is8t8mdia4gLeHApg_M_3ez9xb',
+    anonKey: 'sb_publishable_DwtZHY9NxTo2ZCl8lnG3qg_EZwJGpDI',
     // UMD bundle, loaded lazily after first paint (never blocks startup).
     sdkUrl: 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2',
   },
@@ -32,7 +32,7 @@ const defaults = {
     url: '',
     tokenEndpoint: '/api/milkyway-livekit-token',
     // Used by LIVE sessions when the site API is unreachable (e.g. a static mirror).
-    directTokenEndpoint: `${(envSupabaseUrl || 'https://wpclkhgizbvxuvbhbwzs.supabase.co').replace(/\/+$/, '')}/functions/v1/livekit-token`,
+    directTokenEndpoint: `${(envSupabaseUrl || 'https://vdyjrnkhdegvcgjzvvdk.supabase.co').replace(/\/+$/, '')}/functions/v1/livekit-token`,
     sdkUrls: [
       'https://cdn.jsdelivr.net/npm/livekit-client@2/dist/livekit-client.umd.min.js',
       'https://unpkg.com/livekit-client@2/dist/livekit-client.umd.js',

@@ -15,5 +15,5 @@ compatibility_flags = ["nodejs_compat"]
 #   wrangler pages secret put SUPABASE_ANON_KEY --project-name milkyway-project
 [vars]
 LIVEKIT_URL = "wss://masiyatunda-milkyway-live-mgh6b1np.livekit.cloud"
-SUPABASE_URL = "https://wpclkhgizbvxuvbhbwzs.supabase.co"
-VITE_SUPABASE_URL = "https://wpclkhgizbvxuvbhbwzs.supabase.co"
+SUPABASE_URL = "https://vdyjrnkhdegvcgjzvvdk.supabase.co"
+VITE_SUPABASE_URL = "https://vdyjrnkhdegvcgjzvvdk.supabase.co"
