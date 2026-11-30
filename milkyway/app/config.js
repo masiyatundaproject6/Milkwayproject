@@ -7,7 +7,9 @@
 // (e.g. an inline script injected by the Android shell, an edge function, or a staging page):
 //   <script>window.MW_CONFIG = { livekit: { url: 'wss://my-project.livekit.cloud' } }</script>
 
+const DEFAULT_SUPABASE_URL = 'https://vdyjrnkhdegvcgjzvvdk.supabase.co';
 const envSupabaseUrl = import.meta.env?.VITE_SUPABASE_URL;
+const configuredSupabaseUrl = envSupabaseUrl || DEFAULT_SUPABASE_URL;
 
 function normalizeSupabaseUrl(value) {
   let address;
@@ -21,7 +23,7 @@ function normalizeSupabaseUrl(value) {
 
 const defaults = {
   supabase: {
-    url: envSupabaseUrl || 'https://vdyjrnkhdegvcgjzvvdk.supabase.co',
+    url: configuredSupabaseUrl,
     // Publishable (anon) key — safe in the browser; row-level security protects the data.
     anonKey: 'sb_publishable_DwtZHY9NxTo2ZCl8lnG3qg_EZwJGpDI',
     // UMD bundle, loaded lazily after first paint (never blocks startup).
@@ -32,7 +34,7 @@ const defaults = {
     url: '',
     tokenEndpoint: '/api/milkyway-livekit-token',
     // Used by LIVE sessions when the site API is unreachable (e.g. a static mirror).
-    directTokenEndpoint: `${(envSupabaseUrl || 'https://vdyjrnkhdegvcgjzvvdk.supabase.co').replace(/\/+$/, '')}/functions/v1/livekit-token`,
+    directTokenEndpoint: `${configuredSupabaseUrl.replace(/\/+$/, '')}/functions/v1/livekit-token`,
     sdkUrls: [
       'https://cdn.jsdelivr.net/npm/livekit-client@2/dist/livekit-client.umd.min.js',
       'https://unpkg.com/livekit-client@2/dist/livekit-client.umd.js',
