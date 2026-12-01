@@ -3,6 +3,7 @@
 import { t } from '../core/i18n.js';
 import { api, auth, supabase } from '../core/net.js';
 import { config } from '../config.js';
+import { resource } from '../core/sync.js';
 import { identifyMediaFile, openFilePicker } from '../core/media-files.js';
 import { optimizeImage } from '../core/media-optimizer.js';
 import { profiles } from '../data/profiles.js';
@@ -360,7 +361,7 @@ async function queryProfilePostPage(sb, column, value, offset, { countExact = fa
   }
 }
 
-async function loadProfilePosts(sb, id, username = '', offset = 0, own = false) {
+async function queryProfilePosts(sb, id, username = '', offset = 0, own = false) {
   const results = [];
   const errors = [];
   let hasMore = false;
@@ -462,6 +463,26 @@ async function loadProfilePosts(sb, id, username = '', offset = 0, own = false) 
   }
   const count = countExact ? exactCount + publicResult.count : null;
   return { data, hasMore, count, countExact, error: errors[0] || null };
+}
+
+async function loadProfilePosts(sb, id, username = '', offset = 0, own = false) {
+  const identity = id || username || 'unknown';
+  const source = resource(`nova:posts:${identity}:${offset}:${own ? 'own' : 'public'}`, () =>
+    queryProfilePosts(sb, id, username, offset, own), {
+    maxAge: 30_000,
+    persist: result => result?.error ? undefined : {
+      data: Array.isArray(result?.data) ? result.data : [],
+      hasMore: result?.hasMore === true,
+      count: Number.isFinite(result?.count) ? result.count : null,
+      countExact: result?.countExact === true,
+      error: null,
+    },
+  });
+  const cached = await source.load();
+  if (cached !== undefined) return cached;
+  const fresh = await source.refresh();
+  if (fresh !== undefined) return fresh;
+  return { data: [], hasMore: false, count: null, countExact: false, error: source.error || null };
 }
 
 function normalizeProfilePost(row, ownerId = '', sb = null) {

@@ -27,4 +27,4 @@ export const inbox = resource('chats:inbox', async () => {
   }
   const people = await profiles.many([...rooms.keys()]);
   return [...rooms.values()].map(room => ({ ...room, name: people.get(room.peer)?.name || 'MilkyWay', avatar: people.get(room.peer)?.avatar || '' }));
-}, { maxAge: 15_000 });
+}, { maxAge: 45_000 });

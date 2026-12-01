@@ -61,7 +61,7 @@ export function feed(scope = 'foryou') {
     return { posts: [...page.posts, ...rest], next: rest.length ? old.next : page.next };
   });
   const source = resource(`feed:${key}`, refreshFirstPage, {
-    maxAge: 15_000,
+    maxAge: 45_000,
     persist,
     onError: error => console.warn('[feed] refresh failed', error),
   });

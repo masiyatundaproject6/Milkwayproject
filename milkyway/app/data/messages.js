@@ -3,6 +3,7 @@
 // Supabase Realtime (mw_messages is in the realtime publication).
 import { config } from '../config.js';
 import { api, rest, auth, supabase } from '../core/net.js';
+import { resource } from '../core/sync.js';
 import { bus } from '../core/events.js';
 import { inbox } from './chats.js';
 import { removeChatMedia, sendViewOnce, uploadChatMedia } from './chat-media.js';
@@ -10,15 +11,64 @@ import { containsPrivateContact, safePublicText } from './usernames.js';
 import { profiles } from './profiles.js';
 
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+const THREAD_CACHE_LIMIT = 200;
 const listeners = new Set();
+const threadSources = new Map();
 let channel = null;
 let connecting = null;
+
+function threadSource(peer) {
+  if (!threadSources.has(peer)) {
+    threadSources.set(peer, resource(`messages:thread:${peer}`, async () => {
+      const data = await api(`${config.api.message}?peer=${encodeURIComponent(peer)}`, { timeout: 12000 });
+      return (data?.messages || []).slice().reverse();
+    }, {
+      maxAge: 30_000,
+      persist: rows => (Array.isArray(rows) ? rows : [])
+        .filter(row => !row?.pending && !row?.failed)
+        .map(row => row?.view_once
+          ? { ...row, body: '', media_url: '', media_type: '', media_metadata: {} }
+          : row)
+        .slice(-THREAD_CACHE_LIMIT),
+    }));
+  }
+  return threadSources.get(peer);
+}
+
+function updateCachedThread(peer, update) {
+  const source = threadSources.get(peer);
+  if (!Array.isArray(source?.value)) return;
+  source.mutate(rows => update(rows));
+}
+
+function rememberMessage(peer, message) {
+  if (!message?.id) return;
+  updateCachedThread(peer, rows => {
+    const next = new Map(rows.map(row => [String(row.id), row]));
+    next.set(String(message.id), { ...(next.get(String(message.id)) || {}), ...message });
+    return [...next.values()]
+      .sort((a, b) => Date.parse(a.created_at || '') - Date.parse(b.created_at || ''))
+      .slice(-THREAD_CACHE_LIMIT);
+  });
+}
+
+function forgetMessage(id, peer = '') {
+  const sources = peer ? [[peer, threadSources.get(peer)]] : threadSources.entries();
+  for (const [, source] of sources) {
+    if (Array.isArray(source?.value)) source.mutate(rows => rows.filter(row => String(row.id) !== String(id)));
+  }
+}
 
 /** Newest last. */
 export async function loadThread(peer) {
   if (!UUID.test(peer)) throw new Error('Invalid conversation');
-  const data = await api(`${config.api.message}?peer=${encodeURIComponent(peer)}`, { timeout: 12000 });
-  return (data?.messages || []).slice().reverse();
+  const source = threadSource(peer);
+  const cached = await source.load();
+  if (Array.isArray(cached)) return cached;
+  const fresh = await source.refresh();
+  if (Array.isArray(fresh)) return fresh;
+  if (source.error) throw source.error;
+  return [];
 }
 
 export async function sendMessage(peer, body) {
@@ -29,6 +79,7 @@ export async function sendMessage(peer, body) {
     body: { sender_id: auth.userId, receiver_id: peer, body: text },
   });
   const message = Array.isArray(rows) ? rows[0] : rows;
+  rememberMessage(peer, message);
   inbox.refresh();
   return message;
 }
@@ -38,6 +89,7 @@ export async function sendOneViewText(peer, body) {
   if (!text) throw new Error('Empty message');
   const id = crypto.randomUUID();
   const message = await sendViewOnce({ id, receiver: peer, messageType: 'text', body: text });
+  rememberMessage(peer, message);
   inbox.refresh();
   return message;
 }
@@ -65,6 +117,7 @@ export async function sendDirectMedia(peer, { file, noteType = '', viewOnce = fa
       });
       message = Array.isArray(rows) ? rows[0] : rows;
     }
+    rememberMessage(peer, message);
     inbox.refresh();
     return message;
   } catch (error) {
@@ -76,17 +129,24 @@ export async function sendDirectMedia(peer, { file, noteType = '', viewOnce = fa
 /** Marks everything this peer sent me as read (the only column people may update on mw_messages). */
 export function markRead(peer) {
   if (!auth.userId || !UUID.test(peer)) return Promise.resolve();
+  const readAt = new Date().toISOString();
   return rest(`mw_messages?sender_id=eq.${peer}&receiver_id=eq.${auth.userId}&read_at=is.null`, {
-    method: 'PATCH', body: { read_at: new Date().toISOString() },
+    method: 'PATCH', body: { read_at: readAt },
+  }).then(result => {
+    updateCachedThread(peer, rows => rows.map(row => row.sender_id === peer && row.receiver_id === auth.userId && !row.read_at
+      ? { ...row, read_at: readAt } : row));
+    return result;
   });
 }
 
 export async function deleteForMe(id) {
   await api(`${config.api.message}?action=hide`, { method: 'POST', body: { ids: [id] } });
+  forgetMessage(id);
 }
 
 export async function deleteForEveryone(id) {
   await api(`${config.api.message}?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+  forgetMessage(id);
 }
 
 /** fn({ type: 'INSERT' | 'UPDATE' | 'DELETE', message }) for messages I send or receive (any device). */
@@ -104,6 +164,11 @@ function connect() {
     if (channel || auth.userId !== me) return;
     const emit = payload => {
       const message = payload.eventType === 'DELETE' ? payload.old : payload.new;
+      if (message?.sender_id && message?.receiver_id) {
+        const peer = String(message.sender_id) === me ? String(message.receiver_id) : String(message.sender_id);
+        if (payload.eventType === 'DELETE') forgetMessage(message.id, peer);
+        else rememberMessage(peer, message);
+      }
       listeners.forEach(fn => { try { fn({ type: payload.eventType, message }); } catch {} });
       if (payload.eventType === 'INSERT' || payload.eventType === 'UPDATE') inbox.refresh();
     };

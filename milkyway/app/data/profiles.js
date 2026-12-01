@@ -9,8 +9,12 @@ import { safePublicText } from './usernames.js';
 const memory = new Map();
 const following = new Set();
 const requested = new Set();
+const profileRefreshAt = new Map();
+const PROFILE_MAX_AGE = 5 * 60 * 1000;
+const FOLLOWING_MAX_AGE = 60 * 1000;
 let followLoaded = false;
 let followingRefresh = null;
+let followingRefreshAt = 0;
 
 const normalize = row => {
   if (!row || row.id == null) return null;
@@ -44,8 +48,10 @@ export const profiles = {
         private: incoming.private == null ? before?.private ?? null : incoming.private,
       };
       memory.set(profile.id, profile);
+      profileRefreshAt.delete(profile.id);
       if (!before || before.avatar !== profile.avatar || before.name !== profile.name
-        || before.username !== profile.username || before.private !== profile.private) store.set(`profile:${profile.id}`, profile);
+        || before.username !== profile.username || before.private !== profile.private
+        || store.age(`profile:${profile.id}`) > PROFILE_MAX_AGE) store.set(`profile:${profile.id}`, profile);
     }
   },
   update(item) {
@@ -74,22 +80,34 @@ export const profiles = {
   async many(ids) {
     const wanted = [...new Set(ids.map(String))];
     const missing = [];
+    const stale = [];
     for (const id of wanted) {
-      if (memory.has(id)) continue;
-      const saved = await store.get(`profile:${id}`);
+      const key = `profile:${id}`;
+      if (memory.has(id)) {
+        if (store.age(key) > PROFILE_MAX_AGE
+          && Date.now() - (profileRefreshAt.get(id) || 0) > PROFILE_MAX_AGE) stale.push(id);
+        continue;
+      }
+      const saved = await store.get(key);
       if (saved) {
         const profile = normalize(saved);
         if (profile?.id === id) {
           memory.set(id, profile);
-          store.set(`profile:${id}`, profile);
+          if (store.age(key) > PROFILE_MAX_AGE
+            && Date.now() - (profileRefreshAt.get(id) || 0) > PROFILE_MAX_AGE) stale.push(id);
         } else missing.push(id);
       } else missing.push(id);
     }
-    if (missing.length) {
-      try {
-        const rows = await rest(`mw_profiles?id=in.(${missing.slice(0, 100).join(',')})&select=id,display_name,username,avatar_url`);
-        profiles.prime(rows || []);
-      } catch { /* offline: initials are shown */ }
+    const refreshIds = [...new Set([...missing, ...stale])].slice(0, 100);
+    if (refreshIds.length) {
+      refreshIds.forEach(id => profileRefreshAt.set(id, Date.now()));
+      const refresh = () => rest(`mw_profiles?id=in.(${refreshIds.join(',')})&select=id,display_name,username,avatar_url`)
+        .then(rows => profiles.prime(rows || []))
+        .catch(error => {
+          if (navigator.onLine !== false) console.warn('[profiles] cached profile refresh failed', error);
+        });
+      if (missing.length) await refresh();
+      else void refresh();
     }
     return new Map(wanted.map(id => [id, memory.get(id) || null]));
   },
@@ -109,14 +127,17 @@ export const profiles = {
     if (!auth.signedIn()) { following.clear(); return following; }
     if (!followLoaded) {
       followLoaded = true;
-      (await store.get(scoped('following')) || []).forEach(id => following.add(id));
+      const key = scoped('following');
+      (await store.get(key) || []).forEach(id => following.add(id));
     }
-    void profiles.refreshFollowing();
+    if (store.age(scoped('following')) > FOLLOWING_MAX_AGE
+      && Date.now() - followingRefreshAt > FOLLOWING_MAX_AGE) void profiles.refreshFollowing();
     return following;
   },
   async refreshFollowing() {
     if (!auth.signedIn()) { following.clear(); return false; }
     if (followingRefresh) return followingRefresh;
+    followingRefreshAt = Date.now();
     const userId = auth.userId;
     followingRefresh = rest(`mw_follows?follower_id=eq.${userId}&select=following_id&limit=2000`)
       .then(rows => {
@@ -135,4 +156,11 @@ export const profiles = {
     return followingRefresh;
   },
 };
-bus.on('auth', () => { following.clear(); requested.clear(); followLoaded = false; followingRefresh = null; profiles.loadFollowing(); });
+bus.on('auth', () => {
+  following.clear();
+  requested.clear();
+  followLoaded = false;
+  followingRefresh = null;
+  followingRefreshAt = 0;
+  profiles.loadFollowing();
+});

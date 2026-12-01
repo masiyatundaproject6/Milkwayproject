@@ -99,6 +99,29 @@ test('direct-message delivery and read receipts update live and render compact t
   assert.match(styles, /\.msg-ticks\.read \{ color: #eab308/);
 });
 
+test('Orbit, Nova and Messages use account-scoped IndexedDB caches with bounded revalidation', () => {
+  const store = readFileSync(new URL('../milkyway/app/core/store.js', import.meta.url), 'utf8');
+  const sync = readFileSync(new URL('../milkyway/app/core/sync.js', import.meta.url), 'utf8');
+  const feed = readFileSync(new URL('../milkyway/app/data/feed.js', import.meta.url), 'utf8');
+  const chats = readFileSync(new URL('../milkyway/app/data/chats.js', import.meta.url), 'utf8');
+  const messages = readFileSync(new URL('../milkyway/app/data/messages.js', import.meta.url), 'utf8');
+  const profiles = readFileSync(new URL('../milkyway/app/data/profiles.js', import.meta.url), 'utf8');
+  const profileView = readFileSync(new URL('../milkyway/app/ui/profile-view.js', import.meta.url), 'utf8');
+  assert.match(store, /indexedDB\.open\(DB_NAME, VERSION\)/);
+  assert.match(sync, /export const scoped = key => `\$\{auth\.userId \|\| 'guest'\}:\$\{key\}`/);
+  assert.match(sync, /if \(cached === undefined \|\| store\.age\(fullKey\(\)\) > maxAge\) api\.refresh\(\)/);
+  assert.match(feed, /maxAge: 45_000/);
+  assert.match(chats, /maxAge: 45_000/);
+  assert.match(messages, /resource\(`messages:thread:\$\{peer\}`/);
+  assert.match(messages, /maxAge: 30_000/);
+  assert.match(messages, /filter\(row => !row\?\.pending && !row\?\.failed\)/);
+  assert.match(messages, /row\?\.view_once[\s\S]*body: '', media_url: '', media_type: '', media_metadata: \{\}/);
+  assert.match(profiles, /const PROFILE_MAX_AGE = 5 \* 60 \* 1000/);
+  assert.match(profiles, /const FOLLOWING_MAX_AGE = 60 \* 1000/);
+  assert.match(profileView, /resource\(`nova:posts:\$\{identity\}:\$\{offset\}:/);
+  assert.match(profileView, /maxAge: 30_000/);
+});
+
 test('Nova and profile taps route to an open profile sheet for IDs and handles', () => {
   const main = readFileSync(new URL('../milkyway/app/main.js', import.meta.url), 'utf8');
   const feed = readFileSync(new URL('../milkyway/app/ui/feed-view.js', import.meta.url), 'utf8');
