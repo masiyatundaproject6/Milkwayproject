@@ -98,9 +98,41 @@ export class AuthSheet {
     confirmationWrap.append(confirmationError);
     const subtitle = h('p', { class: 'auth-subtitle' }, t('authSignInSubtitle'));
     const message = h('p', { class: 'auth-message', role: 'status', 'aria-live': 'polite' });
+    const confirmationNotice = h('button', {
+      class: 'auth-message auth-confirmation-notice', type: 'button', hidden: true,
+      'aria-haspopup': 'dialog', 'aria-live': 'polite',
+    }, t('confirmEmailSent'));
     const submit = h('button', { class: 'pill-btn hot wide auth-submit', type: 'submit' }, t('signIn'));
     const switchMode = h('button', { class: 'link center auth-switch', type: 'button' }, t('createAccount'));
     const policyLink = h('a', { class: 'link center', href: '/privacy.html' }, t('privacyPolicy'));
+    const confirmationSheet = new Sheet({
+      title: t('confirmEmailTitle'), className: 'auth-confirmation-sheet',
+    });
+    confirmationSheet.root.id = 'auth-email-confirmation';
+    confirmationNotice.setAttribute('aria-controls', confirmationSheet.root.id);
+    const confirmationAddress = h('p', { class: 'auth-confirmation-email' });
+    const openEmail = h('a', {
+      class: 'pill-btn hot wide auth-confirmation-open-email', href: 'mailto:',
+    }, t('openEmailApp'));
+    confirmationSheet.body.append(
+      h('p', { class: 'auth-confirmation-copy' }, t('confirmEmailInstructions')),
+      h('div', { class: 'auth-confirmation-address' },
+        h('span', { class: 'auth-confirmation-address-label' }, t('email')),
+        confirmationAddress),
+      openEmail,
+      h('p', { class: 'auth-confirmation-fallback' }, t('confirmEmailFallback')),
+      h('button', {
+        class: 'pill-btn auth-confirmation-later', type: 'button',
+        onclick: () => confirmationSheet.close(),
+      }, t('later')),
+    );
+    let submittedEmail = '';
+    confirmationNotice.addEventListener('click', () => {
+      confirmationAddress.textContent = submittedEmail;
+      const recipient = encodeURIComponent(submittedEmail).replace(/%40/gi, '@');
+      openEmail.href = `mailto:${recipient}?subject=${encodeURIComponent(t('confirmEmailTitle'))}`;
+      confirmationSheet.open();
+    });
     const close = h('button', {
       class: 'auth-close', type: 'button', 'aria-label': t('close'), title: t('close'),
       onclick: () => this.sheet.close(),
@@ -211,6 +243,7 @@ export class AuthSheet {
       password.minLength = creating ? 8 : 0;
       password.placeholder = t(creating ? 'newPasswordPlaceholder' : 'passwordPlaceholder');
       message.textContent = '';
+      confirmationNotice.hidden = true;
       confirmation.removeAttribute('aria-invalid');
       for (const input of fieldErrors.keys()) {
         input.removeAttribute('aria-invalid');
@@ -245,6 +278,7 @@ export class AuthSheet {
         switchMode.disabled = true;
         google.disabled = true;
         forgotPassword.disabled = true;
+        confirmationNotice.hidden = true;
         submit.dataset.loading = 'true';
         message.textContent = t('loading');
         try {
@@ -304,7 +338,9 @@ export class AuthSheet {
           confirmation.value = '';
           whatsapp.value = '';
           if (mode === 'signup' && !data.session) {
-            message.textContent = t('confirmEmailSent');
+            submittedEmail = email.value.trim();
+            message.textContent = '';
+            confirmationNotice.hidden = false;
             return;
           }
           message.textContent = '';
@@ -330,6 +366,7 @@ export class AuthSheet {
     confirmationWrap,
     submit,
     message,
+    confirmationNotice,
     h('div', { class: 'auth-divider', 'aria-hidden': 'true' }, h('span'), h('b', {}, t('or')), h('span')),
     google,
     switchMode,

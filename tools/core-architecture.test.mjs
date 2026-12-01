@@ -74,6 +74,23 @@ test('sign-in keeps stored sessions, bypasses cached Supabase responses, and dis
   assert.match(worker, /fetch\(event\.request, \{ cache: 'no-cache' \}\)/);
 });
 
+test('email confirmation notice opens an accessible mailto sheet with inbox fallback guidance', () => {
+  const auth = readFileSync(new URL('../milkyway/app/ui/auth-sheet.js', import.meta.url), 'utf8');
+  const strings = readFileSync(new URL('../milkyway/app/core/i18n.js', import.meta.url), 'utf8');
+  const styles = readFileSync(new URL('../milkyway/app/app.css', import.meta.url), 'utf8');
+  assert.match(auth, /class: 'auth-message auth-confirmation-notice', type: 'button', hidden: true/);
+  assert.match(auth, /confirmationNotice\.addEventListener\('click', \(\) => \{[\s\S]*confirmationSheet\.open\(\)/);
+  assert.match(auth, /confirmationAddress\.textContent = submittedEmail/);
+  assert.match(auth, /const recipient = encodeURIComponent\(submittedEmail\)/);
+  assert.match(auth, /mailto:\$\{recipient\}\?subject=/);
+  assert.match(auth, /onclick: \(\) => confirmationSheet\.close\(\)/);
+  assert.match(auth, /confirmationNotice\.hidden = false/);
+  assert.match(strings, /confirmEmailInstructions: 'We sent a confirmation link/);
+  assert.match(strings, /confirmEmailFallback: 'If nothing opens, check your inbox/);
+  assert.match(styles, /\.auth-confirmation-notice \{[^}]*cursor: pointer/);
+  assert.match(styles, /\.auth-confirmation-sheet/);
+});
+
 test('Orbit media rendering falls back to legacy post media fields', () => {
   const feed = readFileSync(new URL('../milkyway/app/ui/feed-view.js', import.meta.url), 'utf8');
   assert.match(feed, /const postMediaUrl = post => String\(post\?\.media\?\.url \|\| post\?\.media_url \|\| ''\)/);
