@@ -91,6 +91,34 @@ test('email confirmation notice opens an accessible mailto sheet with inbox fall
   assert.match(styles, /\.auth-confirmation-sheet/);
 });
 
+test('post deletion exposes database errors, retries audience loading, and updates cached profile pages', () => {
+  const feed = readFileSync(new URL('../milkyway/app/data/feed.js', import.meta.url), 'utf8');
+  const profile = readFileSync(new URL('../milkyway/app/ui/profile-view.js', import.meta.url), 'utf8');
+  const gallery = readFileSync(new URL('../api/milkyway-gallery.js', import.meta.url), 'utf8');
+  const migration = readFileSync(new URL('../supabase/migrations/20261218_milkyway_post_delete_profile_search.sql', import.meta.url), 'utf8');
+  assert.match(feed, /post deletion failed\.[\s\S]*code: error\.code[\s\S]*details: error\.details/);
+  assert.doesNotMatch(feed, /action=post&id=\$\{encodeURIComponent\(post\.id\)\}[\s\S]{0,180}\.catch\(\(\) => \{\}\)/);
+  assert.match(profile, /message\.textContent = profileText\(error\?\.message\)\.slice\(0, 300\)/);
+  assert.match(profile, /const loadAudience = async \(\) => \{[\s\S]*visibility\.textContent = t\('retry'\);[\s\S]*visibility\.disabled = false/);
+  assert.match(profile, /if \(!audienceKnown\) \{\s*await loadAudience\(\)/);
+  assert.match(profile, /source\.mutate\(\{[\s\S]*data,[\s\S]*count: Math\.max\(0, value\.count - 1\)/);
+  assert.match(gallery, /if \(!response\.ok\) throw new ApiError\(502, `Storage cleanup failed/);
+  assert.match(migration, /grant select, delete on table public\.mw_posts to authenticated/i);
+  assert.match(migration, /mw_cleanup_post_children/);
+});
+
+test('people search queries public usernames and names with an optional full_name schema fallback', () => {
+  const messages = readFileSync(new URL('../milkyway/app/data/messages.js', import.meta.url), 'utf8');
+  const migration = readFileSync(new URL('../supabase/migrations/20261218_milkyway_post_delete_profile_search.sql', import.meta.url), 'utf8');
+  assert.match(messages, /const searchable = \['username', 'display_name', \.\.\.\(includeFullName \? \['full_name'\] : \[\]\)\]/);
+  assert.match(messages, /const fullNameMissing = result\.error/);
+  assert.match(messages, /if \(fullNameMissing\) result = await search\(false\)/);
+  assert.match(messages, /person\.private !== true/);
+  assert.match(migration, /grant select \(id, username, display_name, avatar_url\)/i);
+  assert.match(migration, /mw_profiles_public_search/);
+  assert.match(migration, /coalesce\(is_private, false\) = false/);
+});
+
 test('Orbit media rendering falls back to legacy post media fields', () => {
   const feed = readFileSync(new URL('../milkyway/app/ui/feed-view.js', import.meta.url), 'utf8');
   assert.match(feed, /const postMediaUrl = post => String\(post\?\.media\?\.url \|\| post\?\.media_url \|\| ''\)/);

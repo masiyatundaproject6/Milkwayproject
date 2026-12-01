@@ -20,10 +20,11 @@ const FILE_COLUMNS = 'id,post_id,key,name,size,mime,created_at';
 
 async function removeObjects(ctx, keys) {
   if (!keys.length) return;
-  await fetch(`${SUPABASE}/storage/v1/object/${BUCKET}`, {
+  const response = await fetch(`${SUPABASE}/storage/v1/object/${BUCKET}`, {
     method: 'DELETE', headers: { apikey: ctx.key, Authorization: `Bearer ${ctx.token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ prefixes: keys }), signal: AbortSignal.timeout(15000),
-  }).catch(() => {});
+  });
+  if (!response.ok) throw new ApiError(502, `Storage cleanup failed (${response.status}).`);
 }
 
 const table = route({
@@ -57,8 +58,8 @@ const table = route({
     if (method !== 'DELETE') throw new ApiError(405, 'Method not allowed.');
     const postId = requireUuid(query.id, 'post id');
     const rows = await ctx.rest(`mw_post_files?post_id=${eq(postId)}&owner_id=${eq(ctx.user.id)}&select=key&limit=100`);
-    await ctx.rest(`mw_post_files?post_id=${eq(postId)}&owner_id=${eq(ctx.user.id)}`, { method: 'DELETE' });
     await removeObjects(ctx, (rows || []).map(row => row.key));
+    await ctx.rest(`mw_post_files?post_id=${eq(postId)}&owner_id=${eq(ctx.user.id)}`, { method: 'DELETE' });
     return { ok: true };
   },
 

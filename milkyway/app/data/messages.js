@@ -229,12 +229,23 @@ export async function searchPeople(query, { recent = false } = {}) {
   const q = rawQuery.replace(/[,()"\\]/g, '').trim();
   if (!recent && q.length < 2) return [];
   const sb = await supabase();
-  let request = sb.from('mw_profiles').select('id,display_name,username,avatar_url,bio');
-  if (q.length >= 2) {
-    const pattern = `*${q.replace(/[%_*\\]/g, '\\$&')}*`;
-    request = request.or(`username.ilike.${pattern},display_name.ilike.${pattern}`);
-  }
-  const { data: rows, error } = await request.order('created_at', { ascending: false }).limit(100);
+  const search = includeFullName => {
+    const columns = ['id', 'display_name', ...(includeFullName ? ['full_name'] : []), 'username', 'avatar_url'];
+    let request = sb.from('mw_profiles').select(columns.join(','));
+    if (q.length >= 2) {
+      const pattern = `*${q.replace(/[%_*\\]/g, '\\$&')}*`;
+      const searchable = ['username', 'display_name', ...(includeFullName ? ['full_name'] : [])];
+      request = request.or(searchable.map(column => `${column}.ilike.${pattern}`).join(','));
+    }
+    return request.limit(100);
+  };
+  let result = await search(true);
+  const fullNameMissing = result.error
+    && /full_name/i.test(String(result.error.message || ''))
+    && (['42703', 'PGRST204', 'PGRST100'].includes(String(result.error.code || ''))
+      || /schema cache|does not exist|not found|unknown column|failed to parse/i.test(String(result.error.message || '')));
+  if (fullNameMissing) result = await search(false);
+  const { data: rows, error } = result;
   if (error) throw error;
   profiles.prime(rows || []);
   const people = new Map();
@@ -250,7 +261,7 @@ export async function searchPeople(query, { recent = false } = {}) {
     people.set(person.id, person);
   }
   for (const person of profiles.matching(q)) {
-    if (person.id !== auth.userId && !people.has(person.id)) people.set(person.id, {
+    if (person.id !== auth.userId && person.private !== true && !people.has(person.id)) people.set(person.id, {
       id: person.id, name: person.name, username: person.username, avatar: person.avatar,
     });
   }

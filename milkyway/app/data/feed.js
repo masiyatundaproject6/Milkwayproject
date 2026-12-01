@@ -3,6 +3,7 @@
 import { config } from '../config.js';
 import { api, rest, auth, supabase } from '../core/net.js';
 import { resource, perform, registerOp } from '../core/sync.js';
+import { bus } from '../core/events.js';
 import { profiles } from './profiles.js';
 import { loadPublicPosts } from './public-posts.js';
 import { t } from '../core/i18n.js';
@@ -223,17 +224,37 @@ export const actions = {
     profiles.setFollowing(authorId, on);
     return perform('follow', { target: authorId, user: auth.userId, on }).catch(error => { profiles.setFollowing(authorId, !on); throw friendly(error, 'followFailed'); });
   },
-  /** Deletes one of the signed-in user's posts (row-level security allows authors only), then its files. */
+  /** Deletes one of the signed-in user's posts after cleaning its attached documents. */
   async remove(post) {
     if (!auth.signedIn() || !post?.id) throw new Error('Sign in first.');
-    // Attached documents first: their rows are looked up through the post.
-    await api(`/api/milkyway-gallery?action=post&id=${encodeURIComponent(post.id)}`, { method: 'DELETE', timeout: 15000 }).catch(() => {});
+    try {
+      await api(`/api/milkyway-gallery?action=post&id=${encodeURIComponent(post.id)}`, { method: 'DELETE', timeout: 15000 });
+    } catch (error) {
+      console.error('[feed] attached document cleanup failed; post was not deleted.', error);
+      throw error;
+    }
     const sb = await supabase();
     const { data, error } = await sb.from('mw_posts').delete().eq('id', post.id).eq('author_id', auth.userId).select('id');
-    if (error) throw error;
-    if (!data?.length) throw Object.assign(new Error('This post could not be deleted.'), { status: 403 });
+    if (error) {
+      console.error('[feed] post deletion failed.', {
+        postId: post.id,
+        userId: auth.userId,
+        code: error.code,
+        message: error.message,
+        details: error.details,
+        hint: error.hint,
+      });
+      throw error;
+    }
+    if (!data?.length) {
+      throw Object.assign(new Error('No post row was deleted. Check its owner and the mw_posts DELETE policy.'), {
+        code: 'MW_POST_DELETE_NO_ROW',
+        status: 403,
+      });
+    }
     deletedPosts.add(post.id);
     dropPost(post.id);
+    bus.emit('post-deleted', { id: String(post.id) });
     const path = storagePath(post.media_url || post.media?.url);
     if (path.startsWith(`milkyway/${auth.userId}/`)) sb.storage.from('portfolio').remove([path, `${path}.poster.jpg`]).catch(() => {});
     return true;

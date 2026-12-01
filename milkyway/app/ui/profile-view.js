@@ -4,6 +4,7 @@ import { t } from '../core/i18n.js';
 import { api, auth, supabase } from '../core/net.js';
 import { config } from '../config.js';
 import { resource } from '../core/sync.js';
+import { bus } from '../core/events.js';
 import { identifyMediaFile, openFilePicker } from '../core/media-files.js';
 import { optimizeImage } from '../core/media-optimizer.js';
 import { profiles } from '../data/profiles.js';
@@ -58,6 +59,24 @@ const PROFILE_POST_OPTIONAL = [
   'scheduled_at', 'slideshow_style', 'audio_url', 'media_items', 'media_preview_items', 'storage_path',
 ];
 const PROFILE_POST_PAGE_SIZE = 24;
+const profilePostSources = new Set();
+
+bus.on('post-deleted', ({ id }) => {
+  const postId = String(id);
+  for (const source of profilePostSources) {
+    const value = source.value;
+    if (!Array.isArray(value?.data)) continue;
+    const data = value.data.filter(post => String(post?.id) !== postId);
+    if (data.length === value.data.length) continue;
+    source.mutate({
+      ...value,
+      data,
+      ...(value.countExact && Number.isFinite(value.count)
+        ? { count: Math.max(0, value.count - 1) }
+        : {}),
+    });
+  }
+});
 const PROFILE_FIELDS = ['id', 'display_name', 'username', 'username_auto_generated', 'username_updated_at',
   'avatar_url', 'cover_url', 'bio', 'role', 'status', 'interests', 'is_admin'];
 const PROFILE_FIELDS_OPTIONAL = PROFILE_FIELDS.filter(column => !['id', 'display_name', 'username', 'avatar_url', 'bio'].includes(column));
@@ -478,6 +497,7 @@ async function loadProfilePosts(sb, id, username = '', offset = 0, own = false) 
       error: null,
     },
   });
+  profilePostSources.add(source);
   const cached = await source.load();
   if (cached !== undefined) return cached;
   const fresh = await source.refresh();
@@ -998,11 +1018,40 @@ export class ProfileView {
     ];
     if (ownPost) {
       const postId = String(post.id);
-      const audienceKnown = Object.prototype.hasOwnProperty.call(this.postAudiences, postId);
+      let audienceKnown = Object.prototype.hasOwnProperty.call(this.postAudiences, postId);
+      if (audienceKnown) post.audience = this.postAudiences[postId];
       const visibility = h('button', { class: 'pill-btn wide', type: 'button' },
         audienceKnown ? (post.audience === 'everyone' ? t('makePrivate') : t('makePublic')) : t('loading'));
       visibility.disabled = !audienceKnown;
+      const loadAudience = async () => {
+        visibility.disabled = true;
+        visibility.textContent = t('loading');
+        try {
+          const result = await api(`/api/milkyway-gallery?action=audiences&ids=${encodeURIComponent(postId)}`, { timeout: 12000 });
+          if (!result?.own || !Object.prototype.hasOwnProperty.call(result.own, postId)) {
+            throw new Error(t('retry'));
+          }
+          post.audience = ['everyone', 'followers', 'only_me'].includes(result.own[postId])
+            ? result.own[postId] : 'everyone';
+          this.postAudiences[postId] = post.audience;
+          audienceKnown = true;
+          visibility.textContent = post.audience === 'everyone' ? t('makePrivate') : t('makePublic');
+          visibility.disabled = false;
+          message.textContent = '';
+          return true;
+        } catch (error) {
+          console.error('[profile] post audience could not be loaded.', error);
+          visibility.textContent = t('retry');
+          visibility.disabled = false;
+          message.textContent = t('retry');
+          return false;
+        }
+      };
       visibility.onclick = async () => {
+        if (!audienceKnown) {
+          await loadAudience();
+          return;
+        }
         busy(visibility); message.textContent = '';
         try {
           const audience = post.audience === 'everyone' ? 'only_me' : 'everyone';
@@ -1018,17 +1067,7 @@ export class ProfileView {
           toast(t('postVisibilityUpdated'));
         } catch (error) { recover(visibility, error); }
       };
-      if (!audienceKnown) {
-        api(`/api/milkyway-gallery?action=audiences&ids=${encodeURIComponent(postId)}`, { timeout: 12000 }).then(result => {
-          post.audience = result?.own?.[postId] || 'everyone';
-          this.postAudiences[postId] = post.audience;
-          visibility.textContent = post.audience === 'everyone' ? t('makePrivate') : t('makePublic');
-          visibility.disabled = false;
-        }).catch(error => {
-          console.error('[profile] post audience could not be loaded.', error);
-          message.textContent = t('retry');
-        });
-      }
+      if (!audienceKnown) void loadAudience();
       items.push(visibility);
     }
     items.push(save, h('button', {
@@ -1060,7 +1099,7 @@ export class ProfileView {
         } catch (error) {
           console.error('[profile] post deletion failed.', error);
           armed = 0; remove.disabled = false; remove.textContent = t('deletePost'); remove.classList.remove('armed');
-          message.textContent = t('deleteFailed');
+          message.textContent = profileText(error?.message).slice(0, 300) || t('deleteFailed');
         }
       };
       items.push(remove);
