@@ -104,7 +104,15 @@ export class AuthSheet {
       'aria-haspopup': 'dialog', 'aria-live': 'polite',
     }, t('confirmEmailSent'));
     const submit = h('button', { class: 'pill-btn hot wide auth-submit', type: 'submit' }, t('signIn'));
-    const switchMode = h('button', { class: 'link center auth-switch', type: 'button' }, t('createAccount'));
+    const signInMode = h('button', {
+      class: 'auth-mode-button is-active', type: 'button', 'aria-pressed': 'true',
+    }, t('authModeSignIn'));
+    const signUpMode = h('button', {
+      class: 'auth-mode-button', type: 'button', 'aria-pressed': 'false',
+    }, t('authModeSignUp'));
+    const modeSwitcher = h('div', {
+      class: 'auth-mode-switcher', role: 'group', 'aria-label': t('authModeLabel'),
+    }, signInMode, signUpMode);
     const policyLink = h('a', { class: 'link center', href: '/privacy.html' }, t('privacyPolicy'));
     const emailActionSheet = new EmailActionSheet();
     confirmationNotice.setAttribute('aria-controls', emailActionSheet.sheet.root.id);
@@ -213,9 +221,16 @@ export class AuthSheet {
       mode = next;
       const creating = mode === 'signup';
       this.sheet.title = creating ? t('createAccount') : t('signIn');
+      modeSwitcher.setAttribute('aria-label', t('authModeLabel'));
+      signInMode.textContent = t('authModeSignIn');
+      signUpMode.textContent = t('authModeSignUp');
+      signInMode.setAttribute('aria-pressed', String(!creating));
+      signUpMode.setAttribute('aria-pressed', String(creating));
+      signInMode.classList.toggle('is-active', !creating);
+      signUpMode.classList.toggle('is-active', creating);
       subtitle.textContent = t(creating ? 'authSignUpSubtitle' : 'authSignInSubtitle');
       submit.textContent = creating ? t('createAccount') : t('signIn');
-      switchMode.textContent = creating ? t('haveAccount') : t('createAccount');
+      form.dataset.mode = mode;
       usernameWrap.hidden = !creating;
       whatsappWrap.hidden = !creating;
       usernameSuggestions.replaceChildren();
@@ -237,7 +252,8 @@ export class AuthSheet {
       }
     };
     this.setMode = setMode;
-    switchMode.addEventListener('click', () => setMode(mode === 'signup' ? 'signin' : 'signup'));
+    signInMode.addEventListener('click', () => setMode('signin'));
+    signUpMode.addEventListener('click', () => setMode('signup'));
     confirmation.addEventListener('input', () => {
       confirmation.removeAttribute('aria-invalid');
       message.textContent = '';
@@ -247,6 +263,7 @@ export class AuthSheet {
     });
     const form = h('form', {
       class: 'stack auth-form',
+      'data-mode': mode,
       onsubmit: async event => {
         event.preventDefault();
         const fields = mode === 'signup'
@@ -264,7 +281,8 @@ export class AuthSheet {
           return;
         }
         submit.disabled = true;
-        switchMode.disabled = true;
+        signInMode.disabled = true;
+        signUpMode.disabled = true;
         google.disabled = true;
         forgotPassword.disabled = true;
         confirmationNotice.hidden = true;
@@ -342,13 +360,15 @@ export class AuthSheet {
           message.textContent = authError(error);
         } finally {
           submit.disabled = false;
-          switchMode.disabled = false;
+          signInMode.disabled = false;
+          signUpMode.disabled = false;
           google.disabled = false;
           forgotPassword.disabled = mode === 'signup';
           delete submit.dataset.loading;
         }
       },
     },
+    modeSwitcher,
     subtitle,
     usernameWrap,
     emailWrap,
@@ -361,7 +381,6 @@ export class AuthSheet {
     confirmationNotice,
     h('div', { class: 'auth-divider', 'aria-hidden': 'true' }, h('span'), h('b', {}, t('or')), h('span')),
     google,
-    switchMode,
     policyLink);
     this.sheet.panel.append(close);
     const languageSheet = new Sheet({ title: t('language'), className: 'language-sheet' });
