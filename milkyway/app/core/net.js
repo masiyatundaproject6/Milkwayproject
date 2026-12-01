@@ -34,6 +34,8 @@ if (typeof AbortSignal !== 'undefined') {
 import { bus, idle } from './events.js';
 import { loadSupabase } from './sdk.js';
 
+export const WHATSAPP_VERIFICATION_REQUIRED_EVENT = 'mw:whatsapp-verification-required';
+
 const projectRef = new URL(config.supabase.url).hostname.split('.')[0];
 const SESSION_KEY = `sb-${projectRef}-auth-token`;
 
@@ -52,20 +54,60 @@ let client = null;
 let clientPromise = null;
 
 function updateSession(next, event) {
-  const before = session?.user?.id || null;
+  const beforeId = session?.user?.id || null;
+  const beforeAuthorized = auth.signedIn();
   session = next || null;
-  if ((session?.user?.id || null) !== before || event === 'SIGNED_OUT') bus.emit('auth', auth.user);
+  if ((session?.user?.id || null) !== beforeId || auth.signedIn() !== beforeAuthorized || event === 'SIGNED_OUT') {
+    bus.emit('auth', auth.user);
+  }
 }
 
 export const auth = {
   get user() { return session?.user || null; },
   get userId() { return session?.user?.id || null; },
+  hasSession: () => Boolean(session?.user?.id),
+  get whatsappVerified() { return session?.user?.app_metadata?.whatsapp_verified === true; },
   get name() {
     const meta = session?.user?.user_metadata || {};
     return meta.display_name || meta.full_name || session?.user?.email?.split('@')[0] || 'Guest';
   },
-  signedIn: () => Boolean(session?.user?.id),
+  signedIn: () => Boolean(session?.user?.id && session?.user?.app_metadata?.whatsapp_verified === true),
 };
+
+const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
+function requestAddress(input) {
+  if (typeof input === 'string' || input instanceof URL) return new URL(input, location.origin);
+  if (typeof Request !== 'undefined' && input instanceof Request) return new URL(input.url);
+  return new URL(String(input), location.origin);
+}
+
+function isProtectedMutation(address, method) {
+  if (!MUTATING_METHODS.has(String(method || 'GET').toUpperCase())) return false;
+  if (/whatsapp/i.test(address.pathname)) return false;
+  if (address.origin === location.origin && address.pathname.startsWith('/api/')) return true;
+  if (address.origin !== new URL(config.supabase.url).origin) return false;
+  if (address.pathname === '/rest/v1/mw_profiles') return false;
+  return address.pathname.startsWith('/rest/v1/')
+    || address.pathname.startsWith('/storage/v1/object/')
+    || address.pathname.startsWith('/functions/v1/');
+}
+
+function enforceVerifiedMutation(input, method) {
+  const address = requestAddress(input);
+  if (!isProtectedMutation(address, method) || auth.signedIn()) return;
+  const reason = auth.hasSession() ? 'whatsapp' : 'signup';
+  dispatchEvent(new CustomEvent(WHATSAPP_VERIFICATION_REQUIRED_EVENT, {
+    detail: { reason, path: address.pathname },
+  }));
+  const error = new Error(reason === 'whatsapp'
+    ? 'Complete WhatsApp verification to continue.'
+    : 'Sign up and verify WhatsApp to continue.');
+  error.name = 'WhatsAppVerificationRequiredError';
+  error.status = 401;
+  error.code = 'WHATSAPP_VERIFICATION_REQUIRED';
+  throw error;
+}
 
 /** The shared supabase-js client (lazy). Keeps `session` in sync and announces auth changes. */
 export function supabase() {
@@ -130,6 +172,8 @@ const isConnectivityError = error => error?.name !== 'TimeoutError' && error?.na
   && (error?.name === 'NetworkError' || /failed to fetch|fetch failed|networkerror|load failed|network request failed/i.test(String(error?.message || '')));
 
 async function supabaseFetch(input, init = {}) {
+  const method = init.method || (typeof Request !== 'undefined' && input instanceof Request ? input.method : 'GET');
+  enforceVerifiedMutation(input, method);
   try {
     const response = await fetch(input, { ...init, cache: 'no-store' });
     setOnline(true);
@@ -145,6 +189,7 @@ export class HttpError extends Error {
 }
 
 async function send(url, { method = 'GET', body, headers = {}, timeout = 10000, authed = true, signal, cache } = {}, retried = false) {
+  enforceVerifiedMutation(url, method);
   const token = authed ? await accessToken() : null;
   const init = {
     method,

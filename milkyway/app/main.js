@@ -5,7 +5,7 @@
 //   2. This module reads the session from localStorage (sync) and the feed from IndexedDB (~10–30 ms).
 //   3. The cached feed renders; video #1 starts. Network refresh, supabase-js, LiveKit and every sheet load later,
 //      in the background or on first use.
-import { auth, isOnline } from './core/net.js';
+import { auth, isOnline, WHATSAPP_VERIFICATION_REQUIRED_EVENT } from './core/net.js';
 import { bus, idle } from './core/events.js';
 import { t } from './core/i18n.js';
 import { FeedView } from './ui/feed-view.js';
@@ -80,7 +80,7 @@ const novaMenu = lazy(() => import('./ui/settings-view.js').then(m => new m.Nova
 })));
 let profileNavContext = null;
 const profileView = lazy(() => import('./ui/profile-view.js').then(m => new m.ProfileView({
-  requireLogin, openCreate, openComments: post => commentsSheet().then(sheet => sheet.open(post)),
+  requireLogin, openCreate, openComments,
   onOpen: () => {
     if (profileNavContext === null) {
       profileNavContext = { nav: document.querySelector('.nav-btn[aria-current]')?.dataset.nav || null };
@@ -107,7 +107,7 @@ const composeSheet = lazy(() => import('./ui/compose-sheet.js').then(m => new m.
 // Full-size post popup for photos tapped in the Orbit feed (the same viewer the Nova grid uses).
 const postViewer = lazy(() => import('./ui/post-viewer.js').then(m => new m.PostViewer({
   requireLogin,
-  openComments: post => commentsSheet().then(sheet => sheet.open(post)),
+  openComments,
 })));
 function openPost(post) {
   if (!post) return;
@@ -224,9 +224,26 @@ const liveView = lazy(() => import('./ui/live-view.js').then(m => new m.LiveView
 
 function requireLogin(force = false) {
   if (!force && auth.signedIn()) return true;
-  authSheet().then(sheet => sheet.open());
+  const reason = auth.hasSession() ? (auth.whatsappVerified ? 'signin' : 'whatsapp') : 'signup';
+  dispatchEvent(new CustomEvent(WHATSAPP_VERIFICATION_REQUIRED_EVENT, { detail: { reason } }));
   return false;
 }
+function openComments(post) {
+  if (!requireLogin()) return;
+  commentsSheet().then(sheet => sheet.open(post));
+}
+window.addEventListener(WHATSAPP_VERIFICATION_REQUIRED_EVENT, event => {
+  const reason = event.detail?.reason;
+  if (reason === 'whatsapp') {
+    toast('Complete WhatsApp OTP verification to continue.');
+    return;
+  }
+  const mode = reason === 'signin' ? 'signin' : 'signup';
+  authSheet().then(sheet => sheet.open(mode)).catch(error => {
+    console.error('[auth] sign-up prompt could not be opened', error);
+    toast(error?.message || t('signInToContinue'));
+  });
+});
 // Any author (feed / Lives) or, with no argument, the signed-in user's own profile.
 async function openProfile(person = null, options = {}) {
   let stage = 'resolve-profile';
@@ -285,7 +302,7 @@ const feedView = new FeedView($('feedView'), {
   beginFollowersTransition: (person, transition) => followersView()
     .then(view => view.openInteractive(person, transition)),
   openFollowers: (person, options) => followersView().then(view => view.open(person, options)),
-  openComments: post => commentsSheet().then(sheet => sheet.open(post)),
+  openComments,
   openGifts: target => giftTray().then(tray => tray.open(target)),
   openPost,
 });
