@@ -53,6 +53,12 @@ let session = readStoredSession();
 let client = null;
 let clientPromise = null;
 
+function isGoogleOAuthUser(user) {
+  const metadata = user?.app_metadata || {};
+  return metadata.provider === 'google'
+    || (Array.isArray(metadata.providers) && metadata.providers.includes('google'));
+}
+
 function updateSession(next, event) {
   const beforeId = session?.user?.id || null;
   const beforeAuthorized = auth.signedIn();
@@ -66,12 +72,14 @@ export const auth = {
   get user() { return session?.user || null; },
   get userId() { return session?.user?.id || null; },
   hasSession: () => Boolean(session?.user?.id),
+  get googleAuthenticated() { return isGoogleOAuthUser(session?.user); },
   get whatsappVerified() { return session?.user?.app_metadata?.whatsapp_verified === true; },
   get name() {
     const meta = session?.user?.user_metadata || {};
     return meta.display_name || meta.full_name || session?.user?.email?.split('@')[0] || 'Guest';
   },
-  signedIn: () => Boolean(session?.user?.id && session?.user?.app_metadata?.whatsapp_verified === true),
+  signedIn: () => Boolean(session?.user?.id
+    && (session?.user?.app_metadata?.whatsapp_verified === true || isGoogleOAuthUser(session?.user))),
 };
 
 const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);

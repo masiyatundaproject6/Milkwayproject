@@ -6,8 +6,6 @@ import { h, icon, toast } from './dom.js';
 import { registrationIdentity } from '../data/usernames.js';
 import { profiles } from '../data/profiles.js';
 
-const PENDING_OAUTH_USERNAME = 'mw_pending_oauth_username';
-
 function passwordControl(input) {
   const toggle = h('button', {
     class: 'auth-password-toggle',
@@ -131,42 +129,6 @@ export class AuthSheet {
       class: 'auth-google',
       type: 'button',
       onclick: async () => {
-        if (mode === 'signup') {
-          if (!validate(whatsapp)) { whatsapp.focus(); return; }
-          if (username.value.trim()) {
-            google.disabled = true;
-            message.textContent = t('loading');
-            try {
-              const sb = await supabase();
-              const identity = await registrationIdentity(sb, {
-                email: email.value.trim(),
-                requestedUsername: username.value,
-                suggestConflicts: true,
-              });
-              if (identity.suggestions?.length) {
-                showUsernameSuggestions(identity.suggestions, identity.suggestionReason);
-                google.disabled = false;
-                return;
-              }
-            } catch (error) {
-              message.textContent = authError(error);
-              google.disabled = false;
-              return;
-            }
-            google.disabled = false;
-            message.textContent = '';
-          }
-          try {
-            localStorage.setItem(PENDING_OAUTH_USERNAME, JSON.stringify({
-              username: username.value.trim().toLowerCase(),
-              whatsappPhone: whatsapp.value.trim(),
-              startedAt: Date.now(),
-            }));
-          } catch {
-            message.textContent = 'Could not save your sign-up details for Google sign-up. Check your browser storage settings.';
-            return;
-          }
-        }
         google.disabled = true;
         message.textContent = t('loading');
         try {
@@ -177,7 +139,6 @@ export class AuthSheet {
           });
           if (error) throw error;
         } catch (error) {
-          try { localStorage.removeItem(PENDING_OAUTH_USERNAME); } catch {}
           message.textContent = authError(error);
           google.disabled = false;
         }
