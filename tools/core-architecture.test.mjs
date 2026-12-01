@@ -74,21 +74,31 @@ test('sign-in keeps stored sessions, bypasses cached Supabase responses, and dis
   assert.match(worker, /fetch\(event\.request, \{ cache: 'no-cache' \}\)/);
 });
 
-test('email confirmation notice opens an accessible mailto sheet with inbox fallback guidance', () => {
+test('email confirmation and reset statuses open an accessible inbox action sheet', () => {
   const auth = readFileSync(new URL('../milkyway/app/ui/auth-sheet.js', import.meta.url), 'utf8');
+  const emailSheet = readFileSync(new URL('../milkyway/app/ui/email-action-sheet.js', import.meta.url), 'utf8');
+  const settings = readFileSync(new URL('../milkyway/app/ui/settings-view.js', import.meta.url), 'utf8');
   const strings = readFileSync(new URL('../milkyway/app/core/i18n.js', import.meta.url), 'utf8');
   const styles = readFileSync(new URL('../milkyway/app/app.css', import.meta.url), 'utf8');
   assert.match(auth, /class: 'auth-message auth-confirmation-notice', type: 'button', hidden: true/);
-  assert.match(auth, /confirmationNotice\.addEventListener\('click', \(\) => \{[\s\S]*confirmationSheet\.open\(\)/);
-  assert.match(auth, /confirmationAddress\.textContent = submittedEmail/);
-  assert.match(auth, /const recipient = encodeURIComponent\(submittedEmail\)/);
-  assert.match(auth, /mailto:\$\{recipient\}\?subject=/);
-  assert.match(auth, /onclick: \(\) => confirmationSheet\.close\(\)/);
+  assert.match(auth, /confirmationNotice\.addEventListener\('click', \(\) => \{[\s\S]*emailActionSheet\.open/);
+  assert.match(auth, /emailActionSheet\.open\(\{ email: submittedEmail, kind: emailActionKind \}\)/);
+  assert.match(auth, /emailActionKind = 'confirm'/);
+  assert.match(auth, /emailActionKind = 'reset'/);
   assert.match(auth, /confirmationNotice\.hidden = false/);
+  assert.match(emailSheet, /https:\/\/mail\.google\.com\/mail\/u\/0\//);
+  assert.match(emailSheet, /mailto:\$\{recipient\}\?subject=/);
+  assert.match(emailSheet, /onclick: \(\) => this\.sheet\.close\(\)/);
+  assert.match(settings, /emailActionSheet\.open\(\{ email, kind: 'change' \}\)/);
+  assert.match(settings, /emailActionSheet\.open\(\{ email, kind: 'reset' \}\)/);
   assert.match(strings, /confirmEmailInstructions: 'We sent a confirmation link/);
+  assert.match(strings, /resetEmailInstructions: 'We sent a password reset link/);
+  assert.match(strings, /notNow: 'Not now'/);
+  assert.match(strings, /notNow: 'Si sasa'/);
   assert.match(strings, /confirmEmailFallback: 'If nothing opens, check your inbox/);
   assert.match(styles, /\.auth-confirmation-notice \{[^}]*cursor: pointer/);
-  assert.match(styles, /\.auth-confirmation-sheet/);
+  assert.match(styles, /\.auth-confirmation-actions \{ display: grid/);
+  assert.match(styles, /env\(safe-area-inset-bottom/);
 });
 
 test('post deletion exposes database errors, retries audience loading, and updates cached profile pages', () => {

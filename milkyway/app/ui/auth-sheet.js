@@ -5,6 +5,7 @@ import { Sheet } from './sheet.js';
 import { h, icon, toast } from './dom.js';
 import { registrationIdentity } from '../data/usernames.js';
 import { profiles } from '../data/profiles.js';
+import { EmailActionSheet } from './email-action-sheet.js';
 
 function passwordControl(input) {
   const toggle = h('button', {
@@ -105,33 +106,12 @@ export class AuthSheet {
     const submit = h('button', { class: 'pill-btn hot wide auth-submit', type: 'submit' }, t('signIn'));
     const switchMode = h('button', { class: 'link center auth-switch', type: 'button' }, t('createAccount'));
     const policyLink = h('a', { class: 'link center', href: '/privacy.html' }, t('privacyPolicy'));
-    const confirmationSheet = new Sheet({
-      title: t('confirmEmailTitle'), className: 'auth-confirmation-sheet',
-    });
-    confirmationSheet.root.id = 'auth-email-confirmation';
-    confirmationNotice.setAttribute('aria-controls', confirmationSheet.root.id);
-    const confirmationAddress = h('p', { class: 'auth-confirmation-email' });
-    const openEmail = h('a', {
-      class: 'pill-btn hot wide auth-confirmation-open-email', href: 'mailto:',
-    }, t('openEmailApp'));
-    confirmationSheet.body.append(
-      h('p', { class: 'auth-confirmation-copy' }, t('confirmEmailInstructions')),
-      h('div', { class: 'auth-confirmation-address' },
-        h('span', { class: 'auth-confirmation-address-label' }, t('email')),
-        confirmationAddress),
-      openEmail,
-      h('p', { class: 'auth-confirmation-fallback' }, t('confirmEmailFallback')),
-      h('button', {
-        class: 'pill-btn auth-confirmation-later', type: 'button',
-        onclick: () => confirmationSheet.close(),
-      }, t('later')),
-    );
+    const emailActionSheet = new EmailActionSheet();
+    confirmationNotice.setAttribute('aria-controls', emailActionSheet.sheet.root.id);
     let submittedEmail = '';
+    let emailActionKind = 'confirm';
     confirmationNotice.addEventListener('click', () => {
-      confirmationAddress.textContent = submittedEmail;
-      const recipient = encodeURIComponent(submittedEmail).replace(/%40/gi, '@');
-      openEmail.href = `mailto:${recipient}?subject=${encodeURIComponent(t('confirmEmailTitle'))}`;
-      confirmationSheet.open();
+      emailActionSheet.open({ email: submittedEmail, kind: emailActionKind });
     });
     const close = h('button', {
       class: 'auth-close', type: 'button', 'aria-label': t('close'), title: t('close'),
@@ -142,14 +122,20 @@ export class AuthSheet {
       onclick: async () => {
         if (!validate(email)) { email.focus(); return; }
         forgotPassword.disabled = true;
+        confirmationNotice.hidden = true;
         message.textContent = t('loading');
         try {
           const sb = await supabase();
-          const { error } = await sb.auth.resetPasswordForEmail(email.value.trim(), {
+          submittedEmail = email.value.trim();
+          const { error } = await sb.auth.resetPasswordForEmail(submittedEmail, {
             redirectTo: `${location.origin}/milkyway/`,
           });
           if (error) throw error;
-          message.textContent = `${t('resetSent')} ${email.value.trim()}.`;
+          emailActionKind = 'reset';
+          confirmationNotice.textContent = `${t('resetSent')} ${submittedEmail}.`;
+          confirmationNotice.hidden = false;
+          message.textContent = '';
+          emailActionSheet.open({ email: submittedEmail, kind: emailActionKind });
         } catch (error) {
           message.textContent = authError(error);
         } finally {
@@ -256,6 +242,9 @@ export class AuthSheet {
       confirmation.removeAttribute('aria-invalid');
       message.textContent = '';
     });
+    email.addEventListener('input', () => {
+      if (!confirmationNotice.hidden) confirmationNotice.hidden = true;
+    });
     const form = h('form', {
       class: 'stack auth-form',
       onsubmit: async event => {
@@ -339,8 +328,11 @@ export class AuthSheet {
           whatsapp.value = '';
           if (mode === 'signup' && !data.session) {
             submittedEmail = email.value.trim();
+            emailActionKind = 'confirm';
             message.textContent = '';
+            confirmationNotice.textContent = t('confirmEmailSent');
             confirmationNotice.hidden = false;
+            emailActionSheet.open({ email: submittedEmail, kind: emailActionKind });
             return;
           }
           message.textContent = '';

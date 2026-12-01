@@ -11,6 +11,7 @@ import { catalog, wallet } from '../data/gifts.js';
 import { Sheet } from './sheet.js';
 import { h, icon, avatar, count, ago, toast } from './dom.js';
 import { isOwnerAccount, ownerVerified } from './admin-view.js';
+import { EmailActionSheet } from './email-action-sheet.js';
 
 let adminView = null;
 const openAdmin = () => (adminView ||= import('./admin-view.js').then(m => new m.AdminView())).then(view => view.open());
@@ -174,6 +175,7 @@ export class NovaMenu {
   constructor({ onSignedOut, openStudioPost, openProfilePhoto, openGoLive } = {}) {
     this.hooks = { onSignedOut, openStudioPost, openProfilePhoto, openGoLive };
     this.sheet = new Sheet({ title: t('menu'), className: 'nova-sheet', onClose: () => this.studioView?.stop() });
+    this.emailActionSheet = new EmailActionSheet();
     this.content = h('div', { class: 'nova-menu' });
     this.sheet.body.append(this.content);
     this.photoShortcutInput = h('input', { type: 'file', accept: 'image/*,.heic,.heif', hidden: true, onchange: () => {
@@ -482,6 +484,7 @@ export class NovaMenu {
         const { error } = await sb.auth.updateUser({ email }, { emailRedirectTo: `${location.origin}/milkyway/` });
         if (error) throw error;
         note.textContent = t('emailSent');
+        this.emailActionSheet.open({ email, kind: 'change' });
       } catch (error) { fail(note, error); }
       submit.disabled = false;
     } }, h('small', { class: 'muted' }, `${t('currentEmail')}: ${auth.user?.email || '—'}`), input, submit, note));
@@ -521,6 +524,7 @@ export class NovaMenu {
         const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: `${location.origin}/milkyway/` });
         if (error) throw error;
         resetNote.textContent = `${t('resetSent')} ${email}`;
+        this.emailActionSheet.open({ email, kind: 'reset' });
       } catch (error) { fail(resetNote, error); }
       reset.disabled = false;
     } }, t('resetPassword'));

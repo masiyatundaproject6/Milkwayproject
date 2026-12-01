@@ -1733,13 +1733,15 @@ html[data-low-end] .call-btn { backdrop-filter: none; }
 .auth-confirmation-notice { display: block; width: 100%; padding: 0; border: 0; background: transparent; color: #ffd2dc; font: inherit; text-align: left; text-decoration: underline; text-decoration-color: rgba(255,210,220,.55); text-underline-offset: 3px; cursor: pointer; }
 .auth-confirmation-notice[hidden] { display: none; }
 .auth-confirmation-notice:hover { color: #fff; }
-.auth-confirmation-sheet { max-height: min(78dvh, 560px); }
-.auth-confirmation-sheet .sheet-body { gap: 14px; }
+.auth-confirmation-sheet { max-height: min(78vh, 560px); max-height: min(78dvh, 560px); padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px)); }
+.auth-confirmation-sheet .sheet-body { max-height: min(66vh, 480px); max-height: min(66dvh, 480px); gap: 14px; overflow-y: auto; overscroll-behavior: contain; }
 .auth-confirmation-copy, .auth-confirmation-fallback { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.55; }
 .auth-confirmation-address { display: grid; gap: 6px; min-width: 0; padding: 12px; border: 1px solid rgba(190,181,255,.2); border-radius: 12px; background: rgba(255,255,255,.055); text-align: center; }
 .auth-confirmation-address-label { color: var(--muted); font-size: 12px; }
 .auth-confirmation-email { margin: 0; color: var(--fg); font-weight: 700; overflow-wrap: anywhere; }
-.auth-confirmation-later { min-height: 46px; }
+.auth-confirmation-actions { display: grid; min-width: 0; gap: 10px; }
+.auth-confirmation-actions > * { width: 100%; min-height: 48px; display: flex; align-items: center; justify-content: center; text-align: center; text-decoration: none; }
+.auth-confirmation-actions > *:focus-visible { outline: 2px solid var(--accent-2); outline-offset: 2px; }
 .auth-forgot { justify-self: end; padding: 0 2px; font-size: 13px; }
 .auth-close { position: absolute; z-index: 1; top: 17px; right: 18px; display: grid; width: 40px; height: 40px; place-items: center; border: 1px solid var(--line); border-radius: 50%; background: rgba(255,255,255,.06); color: var(--fg); }
 .auth-close svg { width: 19px; height: 19px; }
