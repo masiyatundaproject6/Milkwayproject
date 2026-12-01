@@ -132,6 +132,15 @@ const storagePath = url => {
   const at = String(url || '').indexOf(STORAGE_PREFIX);
   return at === -1 ? '' : decodeURIComponent(String(url).slice(at + STORAGE_PREFIX.length).split('?')[0]);
 };
+const postDeleteContext = (post, userId) => ({
+  postId: post?.id == null ? null : String(post.id),
+  postIdType: typeof post?.id,
+  postAuthorId: post?.author_id ?? null,
+  postUserId: post?.user_id ?? null,
+  postOwnerId: post?.owner_id ?? null,
+  nestedAuthorId: post?.author?.id ?? null,
+  sessionUserId: userId || null,
+});
 
 const updatePost = (postId, change) => feeds.forEach(({ source }) => {
   const value = source.value;
@@ -226,19 +235,70 @@ export const actions = {
   },
   /** Deletes one of the signed-in user's posts after cleaning its attached documents. */
   async remove(post) {
-    if (!auth.signedIn() || !post?.id) throw new Error('Sign in first.');
-    try {
-      await api(`/api/milkyway-gallery?action=post&id=${encodeURIComponent(post.id)}`, { method: 'DELETE', timeout: 15000 });
-    } catch (error) {
-      console.error('[feed] attached document cleanup failed; post was not deleted.', error);
+    const userId = auth.userId;
+    const postId = post?.id == null ? '' : String(post.id).trim();
+    const context = postDeleteContext(post, userId);
+    if (!auth.signedIn() || !userId || !postId || /^(?:null|undefined)$/i.test(postId)) {
+      throw Object.assign(new Error('Sign in first.'), { status: 401 });
+    }
+
+    const sb = await supabase();
+    const preflight = await sb.from('mw_posts').select('id,author_id').eq('id', postId).maybeSingle();
+    if (preflight.error) {
+      console.error('[feed] post deletion ownership preflight failed.', {
+        ...context,
+        code: preflight.error.code,
+        message: preflight.error.message,
+        details: preflight.error.details,
+        hint: preflight.error.hint,
+      });
+      throw preflight.error;
+    }
+    if (!preflight.data) {
+      const error = Object.assign(new Error(
+        `Post ${postId} is missing or not visible under mw_posts SELECT RLS for signed-in user ${userId}.`,
+      ), { code: 'MW_POST_DELETE_PREFLIGHT_NO_ROW', status: 403 });
+      console.error('[feed] post deletion found no visible row during ownership preflight.', context);
       throw error;
     }
-    const sb = await supabase();
-    const { data, error } = await sb.from('mw_posts').delete().eq('id', post.id).eq('author_id', auth.userId).select('id');
+
+    const databaseAuthorId = String(preflight.data.author_id || '');
+    if (databaseAuthorId !== String(userId)) {
+      const error = Object.assign(new Error(
+        `Post owner mismatch: mw_posts.author_id=${databaseAuthorId || '(empty)'}, signed-in user id=${userId}.`,
+      ), { code: 'MW_POST_DELETE_OWNER_MISMATCH', status: 403 });
+      console.error('[feed] post deletion ownership mismatch.', {
+        ...context,
+        databasePostId: preflight.data.id,
+        databaseAuthorId,
+      });
+      throw error;
+    }
+
+    const objectAuthorIds = [post?.author_id, post?.user_id, post?.owner_id, post?.author?.id]
+      .filter(value => value != null && String(value).trim())
+      .map(String);
+    if (objectAuthorIds.some(authorId => authorId !== databaseAuthorId)) {
+      console.warn('[feed] stale post owner fields differ from the database row; using the verified database owner.', {
+        ...context,
+        databasePostId: preflight.data.id,
+        databaseAuthorId,
+      });
+    }
+
+    try {
+      await api(`/api/milkyway-gallery?action=post&id=${encodeURIComponent(postId)}`, { method: 'DELETE', timeout: 15000 });
+    } catch (error) {
+      console.error('[feed] attached document cleanup failed; post was not deleted.', { ...context, error });
+      throw error;
+    }
+    const { data, error } = await sb.from('mw_posts').delete()
+      .eq('id', postId).eq('author_id', userId).select('id');
     if (error) {
       console.error('[feed] post deletion failed.', {
-        postId: post.id,
-        userId: auth.userId,
+        ...context,
+        databasePostId: preflight.data.id,
+        databaseAuthorId,
         code: error.code,
         message: error.message,
         details: error.details,
@@ -247,16 +307,24 @@ export const actions = {
       throw error;
     }
     if (!data?.length) {
-      throw Object.assign(new Error('No post row was deleted. Check its owner and the mw_posts DELETE policy.'), {
+      const deleteError = Object.assign(new Error(
+        `Delete matched 0 rows for post ${postId}: database author_id=${databaseAuthorId}, signed-in user id=${userId}. The row may have changed, or the mw_posts DELETE policy excluded it.`,
+      ), {
         code: 'MW_POST_DELETE_NO_ROW',
         status: 403,
       });
+      console.error('[feed] delete matched no row after a successful ownership preflight.', {
+        ...context,
+        databasePostId: preflight.data.id,
+        databaseAuthorId,
+      });
+      throw deleteError;
     }
-    deletedPosts.add(post.id);
-    dropPost(post.id);
-    bus.emit('post-deleted', { id: String(post.id) });
+    deletedPosts.add(postId);
+    dropPost(postId);
+    bus.emit('post-deleted', { id: postId });
     const path = storagePath(post.media_url || post.media?.url);
-    if (path.startsWith(`milkyway/${auth.userId}/`)) sb.storage.from('portfolio').remove([path, `${path}.poster.jpg`]).catch(() => {});
+    if (path.startsWith(`milkyway/${userId}/`)) sb.storage.from('portfolio').remove([path, `${path}.poster.jpg`]).catch(() => {});
     return true;
   },
   commentAdded(postId) { updatePost(postId, current => ({ comments: current.comments + 1 })); },

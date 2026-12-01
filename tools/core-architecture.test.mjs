@@ -97,8 +97,12 @@ test('post deletion exposes database errors, retries audience loading, and updat
   const gallery = readFileSync(new URL('../api/milkyway-gallery.js', import.meta.url), 'utf8');
   const migration = readFileSync(new URL('../supabase/migrations/20261218_milkyway_post_delete_profile_search.sql', import.meta.url), 'utf8');
   assert.match(feed, /post deletion failed\.[\s\S]*code: error\.code[\s\S]*details: error\.details/);
+  assert.match(feed, /select\('id,author_id'\)\.eq\('id', postId\)\.maybeSingle\(\)/);
+  assert.match(feed, /databaseAuthorId !== String\(userId\)/);
+  assert.match(feed, /delete matched no row after a successful ownership preflight/);
   assert.doesNotMatch(feed, /action=post&id=\$\{encodeURIComponent\(post\.id\)\}[\s\S]{0,180}\.catch\(\(\) => \{\}\)/);
   assert.match(profile, /message\.textContent = profileText\(error\?\.message\)\.slice\(0, 300\)/);
+  assert.match(profile, /postAuthorId: post\?\.author_id[\s\S]*profileId: this\.id[\s\S]*sessionUserId: auth\.userId/);
   assert.match(profile, /const loadAudience = async \(\) => \{[\s\S]*visibility\.textContent = t\('retry'\);[\s\S]*visibility\.disabled = false/);
   assert.match(profile, /if \(!audienceKnown\) \{\s*await loadAudience\(\)/);
   assert.match(profile, /source\.mutate\(\{[\s\S]*data,[\s\S]*count: Math\.max\(0, value\.count - 1\)/);

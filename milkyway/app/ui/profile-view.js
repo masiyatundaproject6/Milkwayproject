@@ -1103,7 +1103,18 @@ export class ProfileView {
           this.menu.close();
           toast(t('postDeleted'));
         } catch (error) {
-          console.error('[profile] post deletion failed.', error);
+          console.error('[profile] post deletion failed.', {
+            postId: post?.id == null ? null : String(post.id),
+            postAuthorId: post?.author_id ?? null,
+            postUserId: post?.user_id ?? null,
+            postOwnerId: post?.owner_id ?? null,
+            nestedAuthorId: post?.author?.id ?? null,
+            profileId: this.id || null,
+            sessionUserId: auth.userId || null,
+            code: error?.code,
+            message: error?.message,
+            error,
+          });
           armed = 0; remove.disabled = false; remove.textContent = t('deletePost'); remove.classList.remove('armed');
           message.textContent = profileText(error?.message).slice(0, 300) || t('deleteFailed');
         }
