@@ -5,7 +5,7 @@
 //   2. This module reads the session from localStorage (sync) and the feed from IndexedDB (~10–30 ms).
 //   3. The cached feed renders; video #1 starts. Network refresh, supabase-js, LiveKit and every sheet load later,
 //      in the background or on first use.
-import { auth, isOnline, supabase, WHATSAPP_VERIFICATION_REQUIRED_EVENT } from './core/net.js';
+import { auth, isOnline, supabase, AUTHENTICATION_REQUIRED_EVENT } from './core/net.js';
 import { bus, idle } from './core/events.js';
 import { t } from './core/i18n.js';
 import { FeedView } from './ui/feed-view.js';
@@ -229,20 +229,16 @@ const liveView = lazy(() => import('./ui/live-view.js').then(m => new m.LiveView
 
 function requireLogin(force = false) {
   if (!force && auth.signedIn()) return true;
-  const reason = auth.hasSession() ? (auth.whatsappVerified ? 'signin' : 'whatsapp') : 'signup';
-  dispatchEvent(new CustomEvent(WHATSAPP_VERIFICATION_REQUIRED_EVENT, { detail: { reason } }));
+  const reason = auth.hasSession() ? 'signin' : 'signup';
+  dispatchEvent(new CustomEvent(AUTHENTICATION_REQUIRED_EVENT, { detail: { reason } }));
   return false;
 }
 function openComments(post) {
   if (!requireLogin()) return;
   commentsSheet().then(sheet => sheet.open(post));
 }
-window.addEventListener(WHATSAPP_VERIFICATION_REQUIRED_EVENT, event => {
+window.addEventListener(AUTHENTICATION_REQUIRED_EVENT, event => {
   const reason = event.detail?.reason;
-  if (reason === 'whatsapp') {
-    toast('Complete WhatsApp OTP verification to continue.');
-    return;
-  }
   const mode = reason === 'signin' ? 'signin' : 'signup';
   authSheet().then(sheet => sheet.open(mode)).catch(error => {
     console.error('[auth] sign-up prompt could not be opened', error);

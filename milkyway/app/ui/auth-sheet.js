@@ -203,7 +203,7 @@ export class AuthSheet {
       usernameSuggestions.replaceChildren();
       usernameSuggestions.hidden = true;
       username.required = false;
-      whatsapp.required = creating;
+      whatsapp.required = false;
       confirmationWrap.hidden = !creating;
       confirmation.required = creating;
       forgotPassword.hidden = creating;
