@@ -62,6 +62,8 @@ class CallScreen {
     this.connectedAt = 0;
     this.micOn = true;
     this.camOn = this.callType === 'video';
+    this.speakerOn = false;
+    this.speakerDeviceId = '';
     this.facing = 'user';
     this.minimized = false;
     this.#build();
@@ -135,22 +137,41 @@ class CallScreen {
     }, t('retry'));
     this.audioBox = h('div', { hidden: true });
     const button = (label, html, onclick, extra = '') => h('button', { class: `call-btn ${extra}`, type: 'button', 'aria-label': label, title: label, html, onclick });
-    this.micBtn = button(t('microphone'), icon.mic, () => this.#toggleMic());
-    this.camBtn = button(t('camera'), icon.camera, () => this.#toggleCam());
+    this.micBtn = button(t('callMuteMic'), icon.mic, () => this.#toggleMic());
+    this.camBtn = button(t('callTurnCameraOff'), icon.camera, () => this.#toggleCam());
     this.flipBtn = button(t('flipCamera'), icon.flip, () => this.#flip());
+    this.speakerBtn = button(t('callSpeakerOn'), icon.sound, () => this.#toggleSpeaker());
     this.minimizeBtn = h('button', {
       class: 'call-minimize', type: 'button', 'aria-label': t('minimizeCall'), title: t('minimizeCall'),
       onclick: () => this.minimize(),
     }, '−');
     this.endBtn = button(t('endCall'), icons.hangup, () => this.hangUp(this.connectedAt ? 'ended' : 'cancelled'), 'end');
     if (this.mode !== 'video') { this.camBtn.hidden = true; this.flipBtn.hidden = true; }
-    this.controls = h('div', { class: 'call-controls' }, this.micBtn, this.camBtn, this.flipBtn, this.endBtn);
-    this.answer = h('div', { class: 'call-answer' },
-      h('button', { class: 'call-btn end', type: 'button', 'aria-label': t('decline'), html: icons.hangup, onclick: () => this.#decline() }),
-      h('button', { class: 'call-btn accept', type: 'button', 'aria-label': t('accept'), html: this.mode === 'video' ? icon.camera : icons.phone, onclick: () => this.#accept() }));
+    this.controls = h('div', { class: 'call-controls', role: 'group', 'aria-label': t('callControls') },
+      this.micBtn, this.camBtn, this.flipBtn, this.speakerBtn, this.endBtn);
+    this.acceptVideoBtn = h('button', {
+      class: 'call-answer-option call-answer-video', type: 'button', 'aria-label': t('callAcceptVideo'),
+      onclick: () => this.#accept(true),
+    }, h('span', { class: 'call-answer-icon', html: icon.camera }), h('span', {}, t('callAcceptVideo')));
+    this.acceptAudioBtn = h('button', {
+      class: 'call-answer-option call-answer-audio', type: 'button',
+      'aria-label': this.mode === 'video' ? t('callAcceptAudioOnly') : t('callAcceptAudio'),
+      onclick: () => this.#accept(false),
+    }, h('span', { class: 'call-answer-icon', html: icons.phone }),
+    h('span', {}, this.mode === 'video' ? t('callAcceptAudioOnly') : t('callAcceptAudio')));
+    this.declineBtn = h('button', {
+      class: 'call-answer-decline', type: 'button', 'aria-label': t('callDecline'),
+      onclick: () => this.#decline(),
+    }, h('span', { class: 'call-answer-icon', html: icons.hangup }), t('decline'));
+    if (this.mode !== 'video') this.acceptVideoBtn.hidden = true;
+    this.answer = h('div', { class: 'call-answer', role: 'group', 'aria-label': this.mode === 'video' ? t('incomingVideo') : t('incomingAudio') },
+      h('div', { class: 'call-answer-choices' }, this.acceptVideoBtn, this.acceptAudioBtn), this.declineBtn);
+    this.videoBadge = h('span', { class: 'call-video-badge', hidden: this.mode !== 'video' },
+      h('span', { class: 'call-video-badge-icon', html: icon.camera }), t('videoCall'));
+    this.#syncControls();
     this.root = h('div', { class: 'call-layer', role: 'dialog', 'aria-modal': 'true', 'aria-label': this.mode === 'video' ? t('videoCall') : t('audioCall'), 'data-mode': this.mode },
       this.remote, this.local,
-      h('div', { class: 'call-info' }, avatar(person, 104), h('b', { class: 'call-name' }, person.name), this.status, this.playAudioBtn, this.errorMessage, this.retryBtn),
+      h('div', { class: 'call-info' }, avatar(person, 104), h('b', { class: 'call-name' }, person.name), this.videoBadge, this.status, this.playAudioBtn, this.errorMessage, this.retryBtn),
       this.controls, this.answer, this.audioBox, this.minimizeBtn);
     this.returnBar = h('div', {
       class: 'active-session-bar call-return-bar', hidden: true, role: 'region', 'aria-label': t('activeCall'),
@@ -212,7 +233,10 @@ class CallScreen {
       });
       room
         .on(RoomEvent.TrackSubscribed, track => this.#attachRemote(track, Track))
-        .on(RoomEvent.TrackUnsubscribed, track => track.detach().forEach(element => element.remove()))
+        .on(RoomEvent.TrackUnsubscribed, track => {
+          track.detach().forEach(element => element.remove());
+          if (track.kind === 'video' && !this.remote.querySelector('video')) this.root.classList.remove('has-video');
+        })
         .on(RoomEvent.ParticipantConnected, () => this.#peerJoined())
         .on(RoomEvent.ParticipantDisconnected, () => { if (this.connectedAt && !room.remoteParticipants.size) this.hangUp('ended'); })
         .on(RoomEvent.Reconnecting, () => this.#setState('reconnecting'))
@@ -236,11 +260,10 @@ class CallScreen {
         console.warn('[call] microphone setup failed', error);
         toast(error?.message || t('micNeeded'));
       }
-      if (this.callType === 'video' || access.videoEnabled) {
+      if (this.camOn && this.callType === 'video') {
         if (await this.#cameraPermissionDenied()) {
           this.camOn = false;
-          this.camBtn.classList.add('off');
-          this.camBtn.innerHTML = icons.camOff;
+          this.#syncControls();
           this.local.hidden = true;
           this.#showMediaError({ name: 'NotAllowedError' }, 'camera publishing');
         } else {
@@ -249,8 +272,7 @@ class CallScreen {
             await room.localParticipant.setCameraEnabled(true, { facingMode: this.facing });
           } catch (error) {
             this.camOn = false;
-            this.camBtn.classList.add('off');
-            this.camBtn.innerHTML = icons.camOff;
+            this.#syncControls();
             this.#showMediaError(error, 'camera publishing');
           }
         }
@@ -324,6 +346,13 @@ class CallScreen {
     const room = this.room;
     this.room = null;
     this.roomConnected = false;
+    if (this.previousAudioSessionType && navigator.audioSession) {
+      try { navigator.audioSession.type = this.previousAudioSessionType; }
+      catch (error) { console.warn('[call] audio session restore failed', error); }
+      this.previousAudioSessionType = '';
+      this.speakerOn = false;
+      this.#syncControls();
+    }
     if (room) {
       try { room.removeAllListeners?.(); }
       catch (error) { console.warn('[call] listener cleanup failed', error); }
@@ -354,6 +383,7 @@ class CallScreen {
     element.autoplay = true;
     element.playsInline = true;
     element.muted = true;
+    element.style.transform = this.facing === 'user' ? 'scaleX(-1)' : '';
     track.attach(element);
     this.local.replaceChildren(element);
     this.local.hidden = false;
@@ -363,6 +393,9 @@ class CallScreen {
     if (track.kind === Track.Kind.Audio) {
       const element = track.attach();
       this.audioBox.append(element);
+      if (this.speakerOn && this.speakerDeviceId && typeof element.setSinkId === 'function') {
+        element.setSinkId(this.speakerDeviceId).catch(error => console.warn('[call] audio output could not be updated', error));
+      }
       element.play().then(() => { if (!this.closed) this.playAudioBtn.hidden = true; })
         .catch(() => { if (!this.closed) this.playAudioBtn.hidden = false; });
       return;
@@ -382,7 +415,10 @@ class CallScreen {
     } catch (error) { toast(error?.message || t('callFailed')); }
   }
 
-  async #accept() {
+  async #accept(enableVideo = this.callType === 'video') {
+    if (this.closed || this.state !== 'incoming') return;
+    this.camOn = this.callType === 'video' && enableVideo;
+    this.#syncControls();
     navigator.vibrate?.(0);
     clearTimeout(this.ringTimer);
     this.#stopRingtone();
@@ -427,8 +463,7 @@ class CallScreen {
     try { await this.room?.localParticipant.setMicrophoneEnabled(enabled); }
     catch (error) { toast(error?.message || t('callFailed')); return; }
     this.micOn = enabled;
-    this.micBtn.classList.toggle('off', !this.micOn);
-    this.micBtn.innerHTML = this.micOn ? icon.mic : icons.micOff;
+    this.#syncControls();
   }
 
   async #toggleCam() {
@@ -441,10 +476,64 @@ class CallScreen {
     try { await this.room.localParticipant.setCameraEnabled(enabled, { facingMode: this.facing }); }
     catch (error) { this.#showMediaError(error, 'camera toggle'); return; }
     this.camOn = enabled;
-    this.camBtn.classList.toggle('off', !this.camOn);
-    this.camBtn.innerHTML = this.camOn ? icon.camera : icons.camOff;
+    this.#syncControls();
     this.local.hidden = !this.camOn;
     if (enabled) this.errorMessage.hidden = true;
+  }
+
+  #syncControls() {
+    this.micBtn?.classList.toggle('off', !this.micOn);
+    this.micBtn?.setAttribute('aria-label', t(this.micOn ? 'callMuteMic' : 'callUnmuteMic'));
+    this.micBtn?.setAttribute('title', t(this.micOn ? 'callMuteMic' : 'callUnmuteMic'));
+    this.micBtn?.setAttribute('aria-pressed', String(this.micOn));
+    if (this.micBtn) this.micBtn.innerHTML = this.micOn ? icon.mic : icons.micOff;
+    this.camBtn?.classList.toggle('off', !this.camOn);
+    this.camBtn?.setAttribute('aria-label', t(this.camOn ? 'callTurnCameraOff' : 'callTurnCameraOn'));
+    this.camBtn?.setAttribute('title', t(this.camOn ? 'callTurnCameraOff' : 'callTurnCameraOn'));
+    this.camBtn?.setAttribute('aria-pressed', String(this.camOn));
+    if (this.camBtn) this.camBtn.innerHTML = this.camOn ? icon.camera : icons.camOff;
+    this.speakerBtn?.classList.toggle('on', this.speakerOn);
+    this.speakerBtn?.setAttribute('aria-label', t(this.speakerOn ? 'callSpeakerOff' : 'callSpeakerOn'));
+    this.speakerBtn?.setAttribute('title', t(this.speakerOn ? 'callSpeakerOff' : 'callSpeakerOn'));
+    this.speakerBtn?.setAttribute('aria-pressed', String(this.speakerOn));
+  }
+
+  async #toggleSpeaker() {
+    const enabled = !this.speakerOn;
+    this.speakerBtn.disabled = true;
+    try {
+      const audioSession = navigator.audioSession;
+      if (audioSession && 'type' in audioSession) {
+        if (enabled) {
+          this.previousAudioSessionType = audioSession.type || 'auto';
+          audioSession.type = 'playback';
+        } else {
+          audioSession.type = this.previousAudioSessionType || 'auto';
+          this.previousAudioSessionType = '';
+        }
+      } else {
+        const mediaDevices = navigator.mediaDevices;
+        const audio = [...this.audioBox.querySelectorAll('audio')];
+        if (typeof document.createElement('audio').setSinkId !== 'function') throw new Error(t('callAudioOutputUnavailable'));
+        if (enabled) {
+          const devices = await mediaDevices.enumerateDevices();
+          let output = devices.find(device => device.kind === 'audiooutput' && /speaker|loudspeaker/i.test(device.label));
+          if (!output && mediaDevices.selectAudioOutput) output = await mediaDevices.selectAudioOutput();
+          if (!output?.deviceId) throw new Error(t('callAudioOutputUnavailable'));
+          this.speakerDeviceId = output.deviceId;
+          await Promise.all(audio.map(element => element.setSinkId(this.speakerDeviceId)));
+        } else {
+          await Promise.all(audio.map(element => element.setSinkId('')));
+          this.speakerDeviceId = '';
+        }
+      }
+      this.speakerOn = enabled;
+      this.#syncControls();
+    } catch (error) {
+      toast(error?.message || t('callAudioOutputUnavailable'));
+    } finally {
+      this.speakerBtn.disabled = false;
+    }
   }
 
   async #flip() {
@@ -454,6 +543,8 @@ class CallScreen {
     try {
       await publication.track.restartTrack({ facingMode: facing });
       this.facing = facing;
+      const localVideo = this.local.querySelector('video');
+      if (localVideo) localVideo.style.transform = facing === 'user' ? 'scaleX(-1)' : '';
     } catch (error) { toast(error?.message || t('callFailed')); }
   }
 
