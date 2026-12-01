@@ -52,10 +52,6 @@ export class AuthSheet {
       id: 'auth-username', class: 'field', type: 'text', autocomplete: 'username', autocapitalize: 'none',
       placeholder: t('usernameOptionalPlaceholder'), 'aria-label': t('username'), maxlength: 20,
     });
-    const displayName = h('input', {
-      id: 'auth-display-name', class: 'field', type: 'text', autocomplete: 'name',
-      placeholder: t('displayName'), 'aria-label': t('displayName'), maxlength: 80,
-    });
     const email = h('input', {
       id: 'auth-email', class: 'field', type: 'email', autocomplete: 'email', inputmode: 'email', autocapitalize: 'none',
       placeholder: t('emailPlaceholder'),
@@ -76,8 +72,6 @@ export class AuthSheet {
     });
     const usernameWrap = h('div', { class: 'auth-field-wrap', hidden: true },
       h('label', { class: 'auth-label', for: username.id }, t('username')), username);
-    const displayNameWrap = h('div', { class: 'auth-field-wrap', hidden: true },
-      h('label', { class: 'auth-label', for: displayName.id }, t('displayName')), displayName);
     const emailWrap = h('div', { class: 'auth-field-wrap' },
       h('label', { class: 'auth-label', for: email.id }, t('email')), email);
     const whatsappWrap = h('div', { class: 'auth-field-wrap', hidden: true },
@@ -139,7 +133,6 @@ export class AuthSheet {
           try {
             localStorage.setItem(PENDING_OAUTH_USERNAME, JSON.stringify({
               username: username.value.trim().toLowerCase(),
-              displayName: displayName.value.trim(),
               whatsappPhone: whatsapp.value.trim(),
               startedAt: Date.now(),
             }));
@@ -191,7 +184,6 @@ export class AuthSheet {
       submit.textContent = creating ? t('createAccount') : t('signIn');
       switchMode.textContent = creating ? t('haveAccount') : t('createAccount');
       usernameWrap.hidden = !creating;
-      displayNameWrap.hidden = !creating;
       whatsappWrap.hidden = !creating;
       username.required = false;
       whatsapp.required = creating;
@@ -246,7 +238,6 @@ export class AuthSheet {
             identity = await registrationIdentity(sb, {
               email: email.value.trim(),
               requestedUsername: username.value,
-              requestedDisplayName: displayName.value,
             });
             result = await sb.auth.signUp({
               email: email.value.trim(),
@@ -288,7 +279,6 @@ export class AuthSheet {
           }
           password.value = '';
           confirmation.value = '';
-          displayName.value = '';
           whatsapp.value = '';
           if (mode === 'signup' && !data.session) {
             message.textContent = t('confirmEmailSent');
@@ -309,7 +299,6 @@ export class AuthSheet {
       },
     },
     subtitle,
-    displayNameWrap,
     usernameWrap,
     emailWrap,
     whatsappWrap,
