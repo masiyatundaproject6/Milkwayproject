@@ -40,6 +40,7 @@ function fieldError(input) {
   if (input.validity.valueMissing) return `${input.getAttribute('aria-label') || 'This field'} is required.`;
   if (input.validity.typeMismatch) return 'Enter a valid email address.';
   if (input.validity.tooShort) return t('passwordRule');
+  if (input.type === 'tel' && input.validity.patternMismatch) return t('whatsappNumberRule');
   if (input.validity.patternMismatch) return t('usernameRule');
   return '';
 }
@@ -60,6 +61,11 @@ export class AuthSheet {
       placeholder: t('emailPlaceholder'),
       'aria-label': t('email'), required: true,
     });
+    const whatsapp = h('input', {
+      id: 'auth-whatsapp', class: 'field', type: 'tel', autocomplete: 'tel', inputmode: 'tel',
+      placeholder: t('whatsappNumberPlaceholder'), 'aria-label': t('whatsappNumber'),
+      pattern: '\\+[1-9][0-9]{7,14}',
+    });
     const password = h('input', {
       id: 'auth-password', class: 'field', type: 'password', autocomplete: 'current-password',
       placeholder: t('passwordPlaceholder'), 'aria-label': t('password'), required: true,
@@ -74,20 +80,25 @@ export class AuthSheet {
       h('label', { class: 'auth-label', for: displayName.id }, t('displayName')), displayName);
     const emailWrap = h('div', { class: 'auth-field-wrap' },
       h('label', { class: 'auth-label', for: email.id }, t('email')), email);
+    const whatsappWrap = h('div', { class: 'auth-field-wrap', hidden: true },
+      h('label', { class: 'auth-label', for: whatsapp.id }, t('whatsappNumber')), whatsapp);
     const passwordWrap = h('div', { class: 'auth-field-wrap' },
       h('label', { class: 'auth-label', for: password.id }, t('password')), passwordControl(password));
     const confirmationWrap = h('div', { class: 'auth-field-wrap', hidden: true },
       h('label', { class: 'auth-label', for: confirmation.id }, t('confirmPassword')), passwordControl(confirmation));
     const usernameError = h('span', { class: 'auth-field-error', id: 'auth-username-error', 'aria-live': 'polite' });
     const emailError = h('span', { class: 'auth-field-error', id: 'auth-email-error', 'aria-live': 'polite' });
+    const whatsappError = h('span', { class: 'auth-field-error', id: 'auth-whatsapp-error', 'aria-live': 'polite' });
     const passwordError = h('span', { class: 'auth-field-error', id: 'auth-password-error', 'aria-live': 'polite' });
     const confirmationError = h('span', { class: 'auth-field-error', id: 'auth-confirmation-error', 'aria-live': 'polite' });
     username.setAttribute('aria-describedby', usernameError.id);
     email.setAttribute('aria-describedby', emailError.id);
+    whatsapp.setAttribute('aria-describedby', whatsappError.id);
     password.setAttribute('aria-describedby', passwordError.id);
     confirmation.setAttribute('aria-describedby', confirmationError.id);
     usernameWrap.append(usernameError);
     emailWrap.append(emailError);
+    whatsappWrap.append(whatsappError);
     passwordWrap.append(passwordError);
     confirmationWrap.append(confirmationError);
     const subtitle = h('p', { class: 'auth-subtitle' }, t('authSignInSubtitle'));
@@ -124,14 +135,16 @@ export class AuthSheet {
       type: 'button',
       onclick: async () => {
         if (mode === 'signup') {
+          if (!validate(whatsapp)) { whatsapp.focus(); return; }
           try {
             localStorage.setItem(PENDING_OAUTH_USERNAME, JSON.stringify({
               username: username.value.trim().toLowerCase(),
-                    displayName: displayName.value.trim(),
-                    startedAt: Date.now(),
-                  }));
+              displayName: displayName.value.trim(),
+              whatsappPhone: whatsapp.value.trim(),
+              startedAt: Date.now(),
+            }));
           } catch {
-            message.textContent = 'Could not save your username for Google sign-up. Check your browser storage settings.';
+            message.textContent = 'Could not save your sign-up details for Google sign-up. Check your browser storage settings.';
             return;
           }
         }
@@ -153,7 +166,8 @@ export class AuthSheet {
     }, h('span', { class: 'auth-google-mark', 'aria-hidden': 'true' }, 'G'), t('continueWithGoogle'));
     let mode = 'signin';
     const fieldErrors = new Map([
-      [username, usernameError], [email, emailError], [password, passwordError], [confirmation, confirmationError],
+      [username, usernameError], [email, emailError], [whatsapp, whatsappError],
+      [password, passwordError], [confirmation, confirmationError],
     ]);
     const validate = input => {
       const error = fieldErrors.get(input);
@@ -178,7 +192,9 @@ export class AuthSheet {
       switchMode.textContent = creating ? t('haveAccount') : t('createAccount');
       usernameWrap.hidden = !creating;
       displayNameWrap.hidden = !creating;
+      whatsappWrap.hidden = !creating;
       username.required = false;
+      whatsapp.required = creating;
       confirmationWrap.hidden = !creating;
       confirmation.required = creating;
       forgotPassword.hidden = creating;
@@ -203,7 +219,7 @@ export class AuthSheet {
       onsubmit: async event => {
         event.preventDefault();
         const fields = mode === 'signup'
-          ? [email, password, confirmation]
+          ? [email, whatsapp, password, confirmation]
           : [email, password];
         const invalid = fields.filter(input => !validate(input));
         if (invalid.length) {
@@ -242,6 +258,7 @@ export class AuthSheet {
                   full_name: identity.displayName,
                   display_name: identity.displayName,
                   username_auto_generated: identity.usernameAutoGenerated,
+                  whatsapp_phone: whatsapp.value.trim(),
                 },
               },
             });
@@ -272,6 +289,7 @@ export class AuthSheet {
           password.value = '';
           confirmation.value = '';
           displayName.value = '';
+          whatsapp.value = '';
           if (mode === 'signup' && !data.session) {
             message.textContent = t('confirmEmailSent');
             return;
@@ -294,6 +312,7 @@ export class AuthSheet {
     displayNameWrap,
     usernameWrap,
     emailWrap,
+    whatsappWrap,
     passwordWrap,
     forgotPassword,
     confirmationWrap,
