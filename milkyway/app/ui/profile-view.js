@@ -34,6 +34,12 @@ const profileText = value => {
   if (/^(?:null|undefined)$/i.test(cleaned)) return '';
   return cleaned.replace(/\b(?:null|undefined)\b/gi, '').replace(/\s{2,}/g, ' ').trim();
 };
+const profileErrorText = (error, fallback) => {
+  const message = profileText(error?.message);
+  const code = profileText(error?.code);
+  const detail = [message, code ? `[${code}]` : ''].filter(Boolean).join(' ');
+  return detail.slice(0, 300) || fallback;
+};
 const coverCacheKey = id => `mw_profile_cover_${String(id || '')}`;
 
 function cachedCover(id) {
@@ -1278,7 +1284,11 @@ export class ProfileView {
           saved = { id: auth.userId, cover_url: url };
         } else {
           if (result.error) throw result.error;
-          if (!result.data) throw new Error(t('profileSettingsUnavailable'));
+          if (!result.data || result.data.cover_url !== url) {
+            throw Object.assign(new Error('Cover update returned no matching mw_profiles row; verify the owner UPDATE/SELECT policies.'), {
+              code: result.data ? 'MW_PROFILE_VERIFY_MISMATCH' : 'MW_PROFILE_UPDATE_NO_ROW',
+            });
+          }
           saved = result.data;
           cacheCover(auth.userId, '');
         }
@@ -1286,7 +1296,11 @@ export class ProfileView {
         const result = await sb.from('mw_profiles').update({ avatar_url: url }).eq('id', auth.userId)
           .select('id,avatar_url').maybeSingle();
         if (result.error) throw result.error;
-        if (!result.data || result.data.avatar_url !== url) throw new Error(t('profileSettingsUnavailable'));
+        if (!result.data || result.data.avatar_url !== url) {
+          throw Object.assign(new Error('Avatar update returned no matching mw_profiles row; verify the owner UPDATE/SELECT policies.'), {
+            code: 'MW_PROFILE_UPDATE_NO_ROW',
+          });
+        }
         saved = result.data;
       }
       const current = profiles.peek(auth.userId) || {};
@@ -1309,9 +1323,7 @@ export class ProfileView {
         }
       }
       console.error('[profile] quick image update failed.', error);
-      const message = profileText(error?.message);
-      toast([t('photoUnsupported'), t('photoTooLarge'), t('photoUploadFailed'), t('profileSettingsUnavailable')].includes(message)
-        ? message : t('profileSettingsUnavailable'));
+      toast(profileErrorText(error, t('profileSettingsUnavailable')));
     }
   }
 
@@ -2011,9 +2023,21 @@ export class ProfileView {
         }
         const { data: saved, error } = saveResult;
         if (error) throw error;
-        if (!saved) throw new Error(t('profileSettingsUnavailable'));
-        if (avatarUrl && saved.avatar_url !== avatarUrl) throw new Error(t('profileSettingsUnavailable'));
-        if (coverUrl && coverColumnAvailable && saved.cover_url !== coverUrl) throw new Error(t('profileSettingsUnavailable'));
+        if (!saved) {
+          throw Object.assign(new Error('Profile update returned no row; verify the mw_profiles row and owner UPDATE/SELECT policies.'), {
+            code: 'MW_PROFILE_UPDATE_NO_ROW',
+          });
+        }
+        if (avatarUrl && saved.avatar_url !== avatarUrl) {
+          throw Object.assign(new Error('The saved avatar_url did not match the uploaded image.'), {
+            code: 'MW_PROFILE_VERIFY_MISMATCH',
+          });
+        }
+        if (coverUrl && coverColumnAvailable && saved.cover_url !== coverUrl) {
+          throw Object.assign(new Error('The saved cover_url did not match the uploaded image.'), {
+            code: 'MW_PROFILE_VERIFY_MISMATCH',
+          });
+        }
         if (coverUrl && coverColumnAvailable) cacheCover(auth.userId, '');
         const updatedProfile = {
           id: saved.id,
@@ -2031,6 +2055,13 @@ export class ProfileView {
         toast('✓');
         this.#load(this.id);
       } catch (error) {
+        console.error('[profile] settings save failed.', {
+          code: error?.code,
+          message: error?.message,
+          details: error?.details,
+          hint: error?.hint,
+          error,
+        });
         if (uploadedPaths.length) {
           try {
             const client = await supabase();
@@ -2050,7 +2081,7 @@ export class ProfileView {
           t('photoUploadFailed'),
           t('profileSettingsUnavailable'),
         ].includes(errorText)) message.textContent = errorText;
-        else message.textContent = t('profileSettingsUnavailable');
+        else message.textContent = profileErrorText(error, t('profileSettingsUnavailable'));
         submit.disabled = false; choosePhoto.disabled = false; chooseCover.disabled = false; photoInput.disabled = false; coverInput.disabled = false;
       }
     } }, name, username, usernameStatus, bio,
