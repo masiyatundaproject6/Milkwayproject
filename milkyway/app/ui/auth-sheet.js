@@ -7,6 +7,8 @@ import { registrationIdentity } from '../data/usernames.js';
 import { profiles } from '../data/profiles.js';
 import { EmailActionSheet } from './email-action-sheet.js';
 
+let nextAuthNoticeId = 0;
+
 function passwordControl(input) {
   const toggle = h('button', {
     class: 'auth-password-toggle',
@@ -28,20 +30,64 @@ function authError(error) {
   if (/username.*reserved|reserved.*username/i.test(message)) return t('usernameReserved');
   if (/username.*(duplicate|already exists)|duplicate key/i.test(message)) return t('usernameTaken');
   if (/username.*3.?20|username.*lowercase/i.test(message)) return t('usernameRule');
-  if (/invalid login credentials/i.test(message)) return 'Email or password is incorrect. Check your details and try again.';
-  if (/user already registered|already been registered/i.test(message)) return 'An account with this email already exists. Sign in instead.';
+  if (/invalid login credentials/i.test(message)) return t('authInvalidCredentials');
+  if (/user already registered|already been registered/i.test(message)) return t('authEmailAlreadyRegistered');
   if (/password.*(weak|short|least)/i.test(message)) return t('passwordRule');
-  if (/invalid email/i.test(message)) return 'Enter a valid email address.';
-  return message || 'We could not complete that request. Please try again.';
+  if (/invalid email/i.test(message)) return t('authInvalidEmail');
+  return message || t('authGenericError');
 }
 
 function fieldError(input) {
-  if (input.validity.valueMissing) return `${input.getAttribute('aria-label') || 'This field'} is required.`;
-  if (input.validity.typeMismatch) return 'Enter a valid email address.';
+  if (input.validity.valueMissing) {
+    return t('authFieldRequired').replace('{field}', input.getAttribute('aria-label') || t('authThisField'));
+  }
+  if (input.validity.typeMismatch) return t('authInvalidEmail');
   if (input.validity.tooShort) return t('passwordRule');
   if (input.type === 'tel' && input.validity.patternMismatch) return t('whatsappNumberRule');
   if (input.validity.patternMismatch) return t('usernameRule');
   return '';
+}
+
+class AuthNoticeSheet {
+  constructor() {
+    this.sheet = new Sheet({ title: t('authNoticeTitle'), className: 'auth-notice-sheet' });
+    this.sheet.heading.id = `mw-auth-notice-title-${++nextAuthNoticeId}`;
+    this.sheet.panel.setAttribute('aria-labelledby', this.sheet.heading.id);
+    this.copy = h('p', { class: 'auth-notice-copy', role: 'alert', 'aria-live': 'assertive' });
+    this.copy.id = `mw-auth-notice-copy-${nextAuthNoticeId}`;
+    this.sheet.panel.setAttribute('aria-describedby', this.copy.id);
+    this.hint = h('p', { class: 'auth-notice-hint' }, t('authNoticeHint'));
+    this.acceptButton = h('button', {
+      class: 'pill-btn hot wide auth-notice-accept', type: 'button',
+      onclick: () => this.choose(true),
+    }, t('authTryAgain'));
+    this.cancelButton = h('button', {
+      class: 'pill-btn auth-notice-cancel', type: 'button',
+      onclick: () => this.choose(false),
+    }, t('cancel'));
+    this.sheet.body.append(
+      this.copy,
+      this.hint,
+      h('div', { class: 'auth-notice-actions' }, this.acceptButton, this.cancelButton),
+    );
+    this.onAccept = null;
+  }
+
+  open(message, { onAccept } = {}) {
+    this.copy.textContent = String(message || t('authGenericError'));
+    this.hint.textContent = t('authNoticeHint');
+    this.acceptButton.textContent = t('authTryAgain');
+    this.cancelButton.textContent = t('cancel');
+    this.onAccept = onAccept || null;
+    this.sheet.open();
+  }
+
+  choose(accept) {
+    const callback = this.onAccept;
+    this.onAccept = null;
+    this.sheet.close();
+    if (accept) callback?.();
+  }
 }
 
 export class AuthSheet {
@@ -115,6 +161,11 @@ export class AuthSheet {
     }, signInMode, signUpMode);
     const policyLink = h('a', { class: 'link center', href: '/privacy.html' }, t('privacyPolicy'));
     const emailActionSheet = new EmailActionSheet();
+    const authNoticeSheet = new AuthNoticeSheet();
+    const showAuthNotice = (notice, onAccept) => {
+      message.textContent = '';
+      authNoticeSheet.open(notice, { onAccept });
+    };
     confirmationNotice.setAttribute('aria-controls', emailActionSheet.sheet.root.id);
     let submittedEmail = '';
     let emailActionKind = 'confirm';
@@ -128,7 +179,10 @@ export class AuthSheet {
     const forgotPassword = h('button', {
       class: 'link auth-forgot', type: 'button',
       onclick: async () => {
-        if (!validate(email)) { email.focus(); return; }
+        if (!validate(email)) {
+          showAuthNotice(emailError.textContent, () => email.focus());
+          return;
+        }
         forgotPassword.disabled = true;
         confirmationNotice.hidden = true;
         message.textContent = t('loading');
@@ -145,7 +199,7 @@ export class AuthSheet {
           message.textContent = '';
           emailActionSheet.open({ email: submittedEmail, kind: emailActionKind });
         } catch (error) {
-          message.textContent = authError(error);
+          showAuthNotice(authError(error), () => forgotPassword.click());
         } finally {
           forgotPassword.disabled = false;
         }
@@ -165,8 +219,8 @@ export class AuthSheet {
           });
           if (error) throw error;
         } catch (error) {
-          message.textContent = authError(error);
           google.disabled = false;
+          showAuthNotice(authError(error), () => google.click());
         }
       },
     }, h('span', { class: 'auth-google-mark', 'aria-hidden': 'true' }, 'G'), t('continueWithGoogle'));
@@ -201,11 +255,12 @@ export class AuthSheet {
     };
     const showUsernameSuggestions = (suggestions, reason) => {
       username.setAttribute('aria-invalid', 'true');
-      usernameError.textContent = t(reason === 'reserved' ? 'usernameReserved'
+      const error = t(reason === 'reserved' ? 'usernameReserved'
         : reason === 'invalid' ? 'usernameRule' : 'usernameTaken');
+      usernameError.textContent = error;
       renderUsernameSuggestions(suggestions);
       message.textContent = '';
-      username.focus();
+      showAuthNotice(error, () => username.focus());
     };
     for (const input of fieldErrors.keys()) {
       input.addEventListener('blur', () => validate(input));
@@ -271,13 +326,15 @@ export class AuthSheet {
           : [email, password];
         const invalid = fields.filter(input => !validate(input));
         if (invalid.length) {
-          invalid[0].focus();
+          const invalidField = invalid[0];
+          const error = fieldErrors.get(invalidField)?.textContent || fieldError(invalidField);
+          showAuthNotice(error, () => invalidField.focus());
           return;
         }
         if (mode === 'signup' && password.value !== confirmation.value) {
           confirmation.setAttribute('aria-invalid', 'true');
           confirmationError.textContent = t('passwordMismatch');
-          confirmation.focus();
+          showAuthNotice(confirmationError.textContent, () => confirmation.focus());
           return;
         }
         submit.disabled = true;
@@ -357,7 +414,7 @@ export class AuthSheet {
           this.sheet.close();
           toast(mode === 'signup' ? t('accountCreated') : '✓');
         } catch (error) {
-          message.textContent = authError(error);
+          showAuthNotice(authError(error), () => form.requestSubmit());
         } finally {
           submit.disabled = false;
           signInMode.disabled = false;
