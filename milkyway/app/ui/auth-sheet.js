@@ -72,6 +72,9 @@ export class AuthSheet {
     });
     const usernameWrap = h('div', { class: 'auth-field-wrap', hidden: true },
       h('label', { class: 'auth-label', for: username.id }, t('username')), username);
+    const usernameSuggestions = h('div', {
+      class: 'auth-username-suggestions', hidden: true, role: 'group', 'aria-label': 'Username suggestions',
+    });
     const emailWrap = h('div', { class: 'auth-field-wrap' },
       h('label', { class: 'auth-label', for: email.id }, t('email')), email);
     const whatsappWrap = h('div', { class: 'auth-field-wrap', hidden: true },
@@ -90,7 +93,7 @@ export class AuthSheet {
     whatsapp.setAttribute('aria-describedby', whatsappError.id);
     password.setAttribute('aria-describedby', passwordError.id);
     confirmation.setAttribute('aria-describedby', confirmationError.id);
-    usernameWrap.append(usernameError);
+    usernameWrap.append(usernameSuggestions, usernameError);
     emailWrap.append(emailError);
     whatsappWrap.append(whatsappError);
     passwordWrap.append(passwordError);
@@ -130,6 +133,29 @@ export class AuthSheet {
       onclick: async () => {
         if (mode === 'signup') {
           if (!validate(whatsapp)) { whatsapp.focus(); return; }
+          if (username.value.trim()) {
+            google.disabled = true;
+            message.textContent = t('loading');
+            try {
+              const sb = await supabase();
+              const identity = await registrationIdentity(sb, {
+                email: email.value.trim(),
+                requestedUsername: username.value,
+                suggestConflicts: true,
+              });
+              if (identity.suggestions?.length) {
+                showUsernameSuggestions(identity.suggestions, identity.suggestionReason);
+                google.disabled = false;
+                return;
+              }
+            } catch (error) {
+              message.textContent = authError(error);
+              google.disabled = false;
+              return;
+            }
+            google.disabled = false;
+            message.textContent = '';
+          }
           try {
             localStorage.setItem(PENDING_OAUTH_USERNAME, JSON.stringify({
               username: username.value.trim().toLowerCase(),
@@ -170,10 +196,38 @@ export class AuthSheet {
       input.toggleAttribute('aria-invalid', Boolean(text));
       return !text;
     };
+    const renderUsernameSuggestions = suggestions => {
+      usernameSuggestions.replaceChildren(...suggestions.map(value => h('button', {
+        class: 'link auth-username-suggestion', type: 'button',
+        'aria-label': `Use username ${value}`,
+        onclick: () => {
+          username.value = value;
+          username.removeAttribute('aria-invalid');
+          usernameError.textContent = '';
+          usernameSuggestions.replaceChildren();
+          usernameSuggestions.hidden = true;
+          message.textContent = '';
+          username.focus();
+        },
+      }, `@${value}`)));
+      usernameSuggestions.hidden = suggestions.length === 0;
+    };
+    const showUsernameSuggestions = (suggestions, reason) => {
+      username.setAttribute('aria-invalid', 'true');
+      usernameError.textContent = t(reason === 'reserved' ? 'usernameReserved'
+        : reason === 'invalid' ? 'usernameRule' : 'usernameTaken');
+      renderUsernameSuggestions(suggestions);
+      message.textContent = '';
+      username.focus();
+    };
     for (const input of fieldErrors.keys()) {
       input.addEventListener('blur', () => validate(input));
       input.addEventListener('input', () => {
         if (input.getAttribute('aria-invalid') === 'true') validate(input);
+        if (input === username) {
+          usernameSuggestions.replaceChildren();
+          usernameSuggestions.hidden = true;
+        }
       });
     }
     const setMode = next => {
@@ -185,6 +239,8 @@ export class AuthSheet {
       switchMode.textContent = creating ? t('haveAccount') : t('createAccount');
       usernameWrap.hidden = !creating;
       whatsappWrap.hidden = !creating;
+      usernameSuggestions.replaceChildren();
+      usernameSuggestions.hidden = true;
       username.required = false;
       whatsapp.required = creating;
       confirmationWrap.hidden = !creating;
@@ -238,7 +294,13 @@ export class AuthSheet {
             identity = await registrationIdentity(sb, {
               email: email.value.trim(),
               requestedUsername: username.value,
+              suggestConflicts: true,
             });
+            if (identity.suggestions?.length) {
+              showUsernameSuggestions(identity.suggestions, identity.suggestionReason);
+              return;
+            }
+            renderUsernameSuggestions([]);
             result = await sb.auth.signUp({
               email: email.value.trim(),
               password: password.value,
