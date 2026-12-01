@@ -51,6 +51,11 @@ const giftTray = lazy(() => import('./ui/gift-tray.js').then(m => new m.GiftTray
   onTopUp: () => novaMenu().then(menu => menu.openWallet()),
 })));
 const inboxView = lazy(() => import('./ui/inbox-view.js').then(m => new m.InboxView()));
+const isAdminProfile = profile => Boolean(
+  auth.user?.app_metadata?.is_admin === true
+  || auth.user?.app_metadata?.role === 'admin'
+  || (String(profile?.id || '') === String(auth.userId || '') && profile?.is_admin === true)
+);
 const followersView = lazy(() => import('./ui/followers-view.js').then(m => new m.FollowersView({
   openProfile,
   openLive: room => showLive(room),
@@ -80,7 +85,7 @@ const novaMenu = lazy(() => import('./ui/settings-view.js').then(m => new m.Nova
 })));
 let profileNavContext = null;
 const profileView = lazy(() => import('./ui/profile-view.js').then(m => new m.ProfileView({
-  requireLogin, openCreate, openComments,
+  requireLogin, openCreate, openComments, isAdmin: isAdminProfile,
   onOpen: () => {
     if (profileNavContext === null) {
       profileNavContext = { nav: document.querySelector('.nav-btn[aria-current]')?.dataset.nav || null };

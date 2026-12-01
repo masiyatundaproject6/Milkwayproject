@@ -12,7 +12,6 @@ import { Sheet } from './sheet.js';
 import { h, icon, avatar, count, toast } from './dom.js';
 import { PostViewer, postKind } from './post-viewer.js';
 import { presence } from '../data/presence.js';
-import { isOwnerAccount } from './admin-view.js';
 import { openShare } from './share-sheet.js';
 import { USERNAME_COOLDOWN_MS, usernameAvailable, usernameValidationMessage } from '../data/usernames.js';
 
@@ -59,7 +58,7 @@ const PROFILE_POST_OPTIONAL = [
 ];
 const PROFILE_POST_PAGE_SIZE = 24;
 const PROFILE_FIELDS = ['id', 'display_name', 'username', 'username_auto_generated', 'username_updated_at',
-  'avatar_url', 'cover_url', 'bio', 'role', 'status', 'interests'];
+  'avatar_url', 'cover_url', 'bio', 'role', 'status', 'interests', 'is_admin'];
 const PROFILE_FIELDS_OPTIONAL = PROFILE_FIELDS.filter(column => !['id', 'display_name', 'username', 'avatar_url', 'bio'].includes(column));
 const isPublicProfilePost = post => post?.public_post === true;
 const isPostsTabPost = post => isPublicProfilePost(post)
@@ -498,8 +497,8 @@ function normalizeProfilePost(row, ownerId = '', sb = null) {
 }
 
 export class ProfileView {
-  constructor({ requireLogin, openCreate, openComments, openMenu, openChat, openFollowers, openActivity, openNotifications, onOpen, onClose }) {
-    this.hooks = { requireLogin, openCreate, openComments, openMenu, openChat, openFollowers, openActivity, openNotifications, onOpen, onClose };
+  constructor({ requireLogin, openCreate, openComments, openMenu, openChat, openFollowers, openActivity, openNotifications, isAdmin, onOpen, onClose }) {
+    this.hooks = { requireLogin, openCreate, openComments, openMenu, openChat, openFollowers, openActivity, openNotifications, isAdmin, onOpen, onClose };
     this.sheet = new Sheet({ title: t('me'), className: 'profile-sheet', onClose: () => this.#sheetClosed() });
     this.content = h('div', { class: 'profile' });
     this.sheet.body.append(this.content);
@@ -1366,6 +1365,7 @@ export class ProfileView {
         cover: profileText(row.cover_url) || profileText(currentCached?.cover) || profileText(this.profile?.cover) || profileText(cachedCover(id)),
         bio: profileText(row.bio) || profileText(this.profile?.bio),
         role: profileText(row.role) || profileText(row.status) || profileText(this.profile?.role),
+        is_admin: row.is_admin === true,
         interests: Array.isArray(row.interests) ? row.interests.map(profileText).filter(Boolean)
           : profileText(row.interests) || this.profile?.interests || '',
         private: row.is_private ?? currentCached?.private ?? this.profile?.private ?? false,
@@ -1622,8 +1622,7 @@ export class ProfileView {
       actionsRow.append(
         h('button', { class: 'pill-btn', type: 'button', onclick: () => this.#edit(profile) }, t('editProfile')),
         h('button', { class: 'pill-btn hot', type: 'button', onclick: () => { this.sheet.close(); this.hooks.openCreate(); } }, t('create')));
-      // Owner-only gold Admin button (shown at once for the owner email; the server checks again on every action).
-      if (isOwnerAccount() && !actionsRow.querySelector('.nova-admin-btn')) {
+      if (this.hooks.isAdmin?.(profile)) {
         actionsRow.append(h('button', { class: 'pill-btn nova-admin-btn', type: 'button', onclick: () => {
           this.sheet.close();
           import('./admin-view.js').then(m => (ProfileView.admin ||= new m.AdminView()).open());
