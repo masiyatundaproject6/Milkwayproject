@@ -208,6 +208,11 @@ export class StudioView {
       if (!row.parentElement?.children.length) row.parentElement?.replaceChildren(h('p', { class: 'muted center' }, t('noPostsYet')));
     } catch (error) {
       button.disabled = false;
+      if (error?.stale) {
+        const content = row.closest('.mw-studio-content');
+        if (content) void this.#load('content', content);
+        else row.remove();
+      }
       toast(error?.message || t('deleteFailed'));
     }
   }

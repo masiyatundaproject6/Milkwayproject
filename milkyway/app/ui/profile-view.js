@@ -67,7 +67,7 @@ const PROFILE_POST_OPTIONAL = [
 const PROFILE_POST_PAGE_SIZE = 24;
 const profilePostSources = new Set();
 
-bus.on('post-deleted', ({ id }) => {
+const pruneProfilePostSources = ({ id }) => {
   const postId = String(id);
   for (const source of profilePostSources) {
     const value = source.value;
@@ -82,7 +82,9 @@ bus.on('post-deleted', ({ id }) => {
         : {}),
     });
   }
-});
+};
+bus.on('post-deleted', pruneProfilePostSources);
+bus.on('post-cache-pruned', pruneProfilePostSources);
 const PROFILE_FIELDS = ['id', 'display_name', 'username', 'username_auto_generated', 'username_updated_at',
   'avatar_url', 'cover_url', 'bio', 'role', 'status', 'interests', 'is_admin'];
 const PROFILE_FIELDS_OPTIONAL = PROFILE_FIELDS.filter(column => !['id', 'display_name', 'username', 'avatar_url', 'bio'].includes(column));
@@ -743,7 +745,10 @@ export class ProfileView {
     return this.viewer ||= new PostViewer({
       requireLogin: () => this.hooks.requireLogin(),
       openComments: post => this.hooks.openComments?.(post),
-      onDeleted: post => this.#removed(post),
+      onDeleted: (post, { stale = false } = {}) => {
+        this.#removed(post);
+        if (stale) void this.#load(this.id);
+      },
     });
   }
 
@@ -1115,6 +1120,13 @@ export class ProfileView {
             message: error?.message,
             error,
           });
+          if (error?.stale) {
+            this.#removed(post);
+            this.menu.close();
+            void this.#load(this.id);
+            toast(profileText(error.message) || t('retry'));
+            return;
+          }
           armed = 0; remove.disabled = false; remove.textContent = t('deletePost'); remove.classList.remove('armed');
           message.textContent = profileText(error?.message).slice(0, 300) || t('deleteFailed');
         }

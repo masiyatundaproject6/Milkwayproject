@@ -474,6 +474,15 @@ export class PostViewer {
         if (!this.posts.length) this.close();
         else this.#show(Math.min(at, this.posts.length - 1));
       } catch (error) {
+        if (error?.stale) {
+          const at = this.posts.indexOf(post);
+          this.hooks.onDeleted?.(post, { stale: true });
+          if (at >= 0) {
+            this.posts.splice(at, 1);
+            if (!this.posts.length) this.close();
+            else this.#show(Math.min(at, this.posts.length - 1));
+          } else this.close();
+        }
         toast(error?.message || t('deleteFailed'));
       } finally {
         this.deleteBtn.disabled = false;

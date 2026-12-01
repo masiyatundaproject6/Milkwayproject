@@ -125,8 +125,17 @@ export function watchPosts(getScope = () => 'foryou') {
 export const deletedPosts = new Set();
 const dropPost = postId => feeds.forEach(({ source }) => {
   const value = source.value;
-  if (value?.posts?.some(post => post.id === postId)) source.mutate({ ...value, posts: value.posts.filter(post => post.id !== postId) });
+  if (value?.posts?.some(post => String(post.id) === String(postId))) {
+    source.mutate({ ...value, posts: value.posts.filter(post => String(post.id) !== String(postId)) });
+  }
 });
+const pruneStalePost = postId => {
+  dropPost(postId);
+  bus.emit('post-cache-pruned', { id: String(postId) });
+  feeds.forEach(({ source }) => source.refresh().catch(error => {
+    console.warn('[feed] refresh failed after pruning an unavailable post.', error);
+  }));
+};
 const STORAGE_PREFIX = '/storage/v1/object/public/portfolio/';
 const storagePath = url => {
   const at = String(url || '').indexOf(STORAGE_PREFIX);
@@ -256,22 +265,24 @@ export const actions = {
     }
     if (!preflight.data) {
       const error = Object.assign(new Error(
-        `Post ${postId} is missing or not visible under mw_posts SELECT RLS for signed-in user ${userId}.`,
-      ), { code: 'MW_POST_DELETE_PREFLIGHT_NO_ROW', status: 403 });
+        `Post ${postId} no longer exists or is not visible to this account. It was removed from the local list, which is being refreshed.`,
+      ), { code: 'MW_POST_DELETE_PREFLIGHT_NO_ROW', status: 403, stale: true });
       console.error('[feed] post deletion found no visible row during ownership preflight.', context);
+      pruneStalePost(postId);
       throw error;
     }
 
     const databaseAuthorId = String(preflight.data.author_id || '');
     if (databaseAuthorId !== String(userId)) {
       const error = Object.assign(new Error(
-        `Post owner mismatch: mw_posts.author_id=${databaseAuthorId || '(empty)'}, signed-in user id=${userId}.`,
-      ), { code: 'MW_POST_DELETE_OWNER_MISMATCH', status: 403 });
+        `Post ${postId} is no longer owned by this account. It was removed from the local list, which is being refreshed.`,
+      ), { code: 'MW_POST_DELETE_OWNER_MISMATCH', status: 403, stale: true });
       console.error('[feed] post deletion ownership mismatch.', {
         ...context,
         databasePostId: preflight.data.id,
         databaseAuthorId,
       });
+      pruneStalePost(postId);
       throw error;
     }
 
@@ -307,6 +318,30 @@ export const actions = {
       throw error;
     }
     if (!data?.length) {
+      const current = await sb.from('mw_posts').select('id,author_id').eq('id', postId).maybeSingle();
+      if (!current.error && (!current.data || String(current.data.author_id || '') !== String(userId))) {
+        const reason = current.data ? 'the owner no longer matches' : 'the row no longer exists or is visible';
+        const staleError = Object.assign(new Error(
+          `Post ${postId} is stale (${reason}). It was removed from the local list, which is being refreshed.`,
+        ), { code: 'MW_POST_DELETE_STALE_ROW', status: 403, stale: true });
+        console.warn('[feed] post became unavailable between ownership preflight and delete.', {
+          ...context,
+          databasePostId: current.data?.id || preflight.data.id,
+          databaseAuthorId: current.data?.author_id ?? null,
+          lookupError: current.error || null,
+        });
+        pruneStalePost(postId);
+        throw staleError;
+      }
+      if (current.error) {
+        console.warn('[feed] post could not be rechecked after a zero-row delete.', {
+          ...context,
+          code: current.error.code,
+          message: current.error.message,
+          details: current.error.details,
+          hint: current.error.hint,
+        });
+      }
       const deleteError = Object.assign(new Error(
         `Delete matched 0 rows for post ${postId}: database author_id=${databaseAuthorId}, signed-in user id=${userId}. The row may have changed, or the mw_posts DELETE policy excluded it.`,
       ), {
