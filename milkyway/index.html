@@ -14,11 +14,12 @@
 <!-- Connections are opened early; nothing here blocks rendering. -->
 <link rel="dns-prefetch" href="https://cdn.jsdelivr.net">
 <link rel="stylesheet" href="splash.css?v=2"><link rel="preload" as="image" href="brand/milkyway-splash.webp" fetchpriority="high">
-<link rel="stylesheet" href="app/app.css?v=37">
+<link rel="stylesheet" href="app/app.css?v=38">
 <link rel="modulepreload" href="app/main.js">
 <link rel="modulepreload" href="app/config.js">
 <link rel="modulepreload" href="app/core/store.js">
 <link rel="modulepreload" href="app/core/net.js">
+<link rel="modulepreload" href="app/core/device.js">
 <link rel="modulepreload" href="app/core/sync.js">
 <link rel="modulepreload" href="app/core/i18n.js">
 <link rel="modulepreload" href="app/core/locales.js">
@@ -59,6 +60,26 @@
 </main>
 <section id="liveView" class="view live-view" hidden aria-label="LIVE"></section>
 <section id="exploreView" class="view explore-view" hidden aria-label="Explore"></section>
+
+<aside class="desktop-context" aria-labelledby="desktopRailTitle">
+  <section class="desktop-context-card">
+    <span class="desktop-context-mark" aria-hidden="true">MW</span>
+    <p class="desktop-context-eyebrow">MILKYWAY</p>
+    <h2 id="desktopRailTitle" data-i18n="desktopRailTitle">Your space, at a glance</h2>
+    <p class="desktop-context-copy" data-i18n="desktopRailCopy">Keep your feed centered while your community tools stay close.</p>
+  </section>
+  <section class="desktop-context-shortcuts" aria-labelledby="desktopShortcutsTitle">
+    <h3 id="desktopShortcutsTitle" data-i18n="desktopShortcuts">Quick links</h3>
+    <button class="desktop-context-link" type="button" data-nav="explore">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8" fill="none" stroke="currentColor" stroke-width="2"/><path d="m16 16 5 5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2"/></svg>
+      <span data-i18n="desktopExplore">Explore the community</span>
+    </button>
+    <button class="desktop-context-link" type="button" data-nav="inbox">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H8l-5 4V6a2 2 0 0 1 2-2z"/></svg>
+      <span data-i18n="desktopMessages">Open messages</span>
+    </button>
+  </section>
+</aside>
 
 <nav class="bottombar" aria-label="Main">
   <button class="nav-btn" type="button" data-nav="home" aria-current><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.8"/><ellipse cx="12" cy="12" rx="10" ry="3.6" transform="rotate(-24 12 12)" fill="none" stroke="currentColor" stroke-width="1.7"/></svg><span data-i18n="home">Orbit</span></button>

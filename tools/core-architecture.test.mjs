@@ -75,8 +75,30 @@ test('sign-in keeps stored sessions, bypasses cached Supabase responses, and dis
   assert.match(cache, /request\.headers\.has\('apikey'\)/);
   assert.match(cache, /const supabaseServiceRequest = address\.hostname\.endsWith\('\.supabase\.co'\)/);
   assert.match(cache, /SUPABASE_SDK\.test\(address\.pathname\)\) event\.respondWith\(freshAsset\(event, cdn\)\)/);
-  assert.match(worker, /milkyway-v254-password-modal/);
+  assert.match(worker, /milkyway-v255-responsive-layouts/);
   assert.match(worker, /fetch\(event\.request, \{ cache: 'no-cache' \}\)/);
+});
+
+test('device tiers and responsive shells cover phone, tablet, and desktop layouts', () => {
+  const device = readFileSync(new URL('../milkyway/app/core/device.js', import.meta.url), 'utf8');
+  const html = readFileSync(new URL('../milkyway/index.html', import.meta.url), 'utf8');
+  const styles = readFileSync(new URL('../milkyway/app/app.css', import.meta.url), 'utf8');
+  const worker = readFileSync(new URL('../milkyway/sw.js', import.meta.url), 'utf8');
+  assert.match(device, /width < 720/);
+  assert.match(device, /width < 1100/);
+  assert.match(device, /touch && !finePointer\.matches && width < 1280/);
+  assert.match(device, /orientationchange/);
+  assert.match(device, /root\.dataset\.device = next\.tier/);
+  assert.match(device, /device-tablet/);
+  assert.match(html, /class="desktop-context"/);
+  assert.match(html, /data-nav="explore"/);
+  assert.match(styles, /html\[data-device="tablet"\]\[data-orientation="portrait"\]/);
+  assert.match(styles, /html\[data-device="tablet"\]\[data-orientation="landscape"\]/);
+  assert.match(styles, /html\[data-device="tablet"\] \.sheet-layer \.sheet:not\(\.profile-sheet-fullscreen\)/);
+  assert.match(styles, /html\[data-device="desktop"\] \.bottombar/);
+  assert.match(styles, /html\[data-device="desktop"\] \.call-local/);
+  assert.match(worker, /milkyway-v255-responsive-layouts/);
+  assert.match(worker, /app\/app\.css\?v=38/);
 });
 
 test('Android Google OAuth returns through the app deep link without clearing WebView storage', () => {
@@ -1044,7 +1066,7 @@ test('Orbit feed subscribes to global post changes and Supabase publishes mw_pos
   assert.match(cache, /fetch\(request, \{ cache: 'no-cache' \}\)[\s\S]*try \{\s*return await refresh\(\);\s*\} catch \{\s*return saved \|\|/);
   assert.doesNotMatch(worker, /savedVideo|VIDEO_CACHES|mw-reconnect|caches\.open\('mw-media-v1'\)/);
   assert.match(worker, /directMedia:\s*true/);
-  assert.match(worker, /milkyway-v254-password-modal/);
+  assert.match(worker, /milkyway-v255-responsive-layouts/);
 });
 
 test('DM call schema migration repairs call columns and reloads PostgREST schema', () => {

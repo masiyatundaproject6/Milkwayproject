@@ -5,6 +5,8 @@ const strings = {
   en: {
     requestTimeout: 'The connection is slow. Check your network and try again.', callServiceError: 'Could not connect to the call service. Check your connection or try again.', callServiceLimited: 'The call service has reached a usage limit. Please try again later.', savedPosts: 'Saved posts', likedPosts: 'Liked posts', privatePosts: 'Private posts', noPrivatePosts: 'No private posts yet', postVisibilityUpdated: 'Post visibility updated', makePrivate: 'Make private', makePublic: 'Make public', profileContent: 'Profile content', privateActivity: 'Only you can view this section', viewCount: 'views', noSaved: 'No saved posts yet', unsave: 'Remove',
     forYou: 'For You', friends: 'Friends', following: 'Following', community: 'Community', live: 'LIVE', home: 'Orbit', create: 'Create', inbox: 'Messages', me: 'Nova', explore: 'Explore',
+    desktopRailTitle: 'Your space, at a glance', desktopRailCopy: 'Keep your feed centered while your community tools stay close.',
+    desktopShortcuts: 'Quick links', desktopExplore: 'Explore the community', desktopMessages: 'Open messages',
     exploreSearch: 'Search people, posts, #hashtags, sounds', exploreAll: 'All', explorePeople: 'People', exploreTags: 'Hashtags', exploreSounds: 'Sounds',
     exploreTrending: 'Trending hashtags', exploreNew: 'New posts', exploreResults: 'Posts', explorePeopleHint: 'Search people by name or @username',
     exploreLoadFailed: 'Could not load discovery content. Check your connection and retry.', exploreNoSounds: 'No sounds found in recent posts',
@@ -344,6 +346,8 @@ const strings = {
   sw: {
     requestTimeout: 'Mtandao uko polepole. Angalia muunganisho wako na ujaribu tena.', callServiceError: 'Imeshindikana kuunganisha huduma ya simu. Angalia mtandao au ujaribu tena.', callServiceLimited: 'Huduma ya simu imefikia kikomo cha matumizi. Tafadhali jaribu tena baadaye.', savedPosts: 'Post zilizohifadhiwa', likedPosts: 'Post ulizopenda', privatePosts: 'Post binafsi', noPrivatePosts: 'Bado hakuna post binafsi', postVisibilityUpdated: 'Mwonekano wa post umesasishwa', makePrivate: 'Fanya iwe binafsi', makePublic: 'Fanya iwe ya umma', profileContent: 'Maudhui ya wasifu', privateActivity: 'Ni wewe pekee unayeweza kuona sehemu hii', viewCount: 'mionekano', noSaved: 'Bado hujahifadhi post yoyote', unsave: 'Ondoa',
     forYou: 'Kwa Ajili Yako', friends: 'Marafiki', following: 'Unaowafuata', community: 'Jumuiya', live: 'LIVE', home: 'Orbit', create: 'Tengeneza', inbox: 'Ujumbe', me: 'Nova', explore: 'Gundua',
+    desktopRailTitle: 'Nafasi yako kwa muhtasari', desktopRailCopy: 'Tazama mtiririko wako katikati huku zana za jumuiya zikiwa karibu.',
+    desktopShortcuts: 'Viungo vya haraka', desktopExplore: 'Gundua jumuiya', desktopMessages: 'Fungua ujumbe',
     exploreSearch: 'Tafuta watu, machapisho, #hashtag na sauti', exploreAll: 'Zote', explorePeople: 'Watu', exploreTags: 'Hashtag', exploreSounds: 'Sauti',
     exploreTrending: 'Hashtag zinazovuma', exploreNew: 'Machapisho mapya', exploreResults: 'Machapisho', explorePeopleHint: 'Tafuta watu kwa jina au @jina_la_mtumiaji',
     exploreLoadFailed: 'Maudhui ya ugunduzi hayakupatikana. Angalia mtandao kisha ujaribu tena.', exploreNoSounds: 'Hakuna sauti kwenye machapisho ya hivi karibuni',
