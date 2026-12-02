@@ -40,6 +40,7 @@ const projectRef = new URL(config.supabase.url).hostname.split('.')[0];
 const SESSION_KEY = `sb-${projectRef}-auth-token`;
 const NATIVE_OAUTH_CALLBACK = 'com.masiyatunda.milkyway://auth/callback';
 let passwordRecoveryNotified = false;
+const receivedNativeOAuthCallbacks = new Set();
 
 function notifyPasswordRecovery() {
   if (passwordRecoveryNotified) return;
@@ -105,13 +106,19 @@ async function completeNativeOAuthCallback(value) {
 }
 
 function receiveNativeOAuthCallback(value) {
-  void completeNativeOAuthCallback(value).catch(error => {
+  const callbackUrl = typeof value === 'string' ? value : value?.url;
+  if (!callbackUrl) return false;
+  if (receivedNativeOAuthCallbacks.has(callbackUrl)) return true;
+  receivedNativeOAuthCallbacks.add(callbackUrl);
+  void completeNativeOAuthCallback(callbackUrl).catch(error => {
     console.error('[auth] Android auth callback could not be completed', error);
     dispatchEvent(new CustomEvent('mw:auth-callback-error', {
       detail: { message: error?.message || 'Google sign-in could not be completed.' },
     }));
   });
+  return true;
 }
+globalThis.__handleNativeAuthCallback = receiveNativeOAuthCallback;
 
 const webOAuthCallback = !nativeOAuthBridge() && locationHasOAuthCallback();
 const webPasswordRecoveryCallback = !nativeOAuthBridge()
@@ -285,9 +292,19 @@ export async function beginGoogleOAuth() {
   if (error) throw error;
   if (!bridge) return;
   if (!data?.url) throw new Error('Google sign-in did not return an authorization URL.');
-  if (new URL(data.url).protocol !== 'https:') throw new Error('Google sign-in returned an invalid authorization URL.');
-  if (typeof bridge.openExternal !== 'function') throw new Error('Android Google sign-in is unavailable in this app version.');
-  await bridge.openExternal({ url: data.url });
+  const authorizationUrl = new URL(data.url);
+  if (authorizationUrl.protocol !== 'https:'
+    || authorizationUrl.origin !== new URL(config.supabase.url).origin
+    || authorizationUrl.pathname !== '/auth/v1/authorize'
+    || authorizationUrl.searchParams.get('provider') !== 'google'
+    || authorizationUrl.searchParams.get('redirect_to') !== redirectTo) {
+    throw new Error('Google sign-in returned an unrecognized authorization URL.');
+  }
+  if (typeof bridge.openGoogleAuthTab !== 'function') {
+    throw new Error('In-app Google sign-in is unavailable in this app version.');
+  }
+  console.info('[auth] Opening Google sign-in in an in-app tab');
+  await bridge.openGoogleAuthTab({ url: authorizationUrl.href });
 }
 
 // Other tabs signing in/out.

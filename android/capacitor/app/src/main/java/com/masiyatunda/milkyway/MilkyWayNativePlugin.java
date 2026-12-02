@@ -1,11 +1,14 @@
 package com.masiyatunda.milkyway;
 
 import android.content.ActivityNotFoundException;
-import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
+
+import androidx.browser.customtabs.CustomTabsClient;
+import androidx.browser.customtabs.CustomTabsIntent;
 
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -38,35 +41,47 @@ public class MilkyWayNativePlugin extends Plugin {
     }
 
     @PluginMethod
-    public void openExternal(PluginCall call) {
+    public void openGoogleAuthTab(PluginCall call) {
         String address = call.getString("url");
         Uri uri = address == null ? null : Uri.parse(address);
-        if (uri == null || !"https".equalsIgnoreCase(uri.getScheme()) || uri.getHost() == null) {
-            call.reject("Only valid HTTPS URLs can be opened.");
+        if (!isGoogleAuthorizationUrl(uri)) {
+            call.reject("The Google sign-in URL is not recognized.");
+            return;
+        }
+
+        String browserPackage = CustomTabsClient.getPackageName(getContext(), null);
+        if (browserPackage == null) {
+            call.reject("Google sign-in requires a browser that supports in-app Custom Tabs.");
             return;
         }
 
         try {
-            getActivity().startActivity(new Intent(Intent.ACTION_VIEW, uri));
+            CustomTabsIntent customTab = new CustomTabsIntent.Builder()
+                .setToolbarColor(Color.rgb(5, 6, 26))
+                .setShowTitle(false)
+                .build();
+            customTab.intent.setPackage(browserPackage);
+            customTab.launchUrl(getActivity(), uri);
             call.resolve();
         } catch (ActivityNotFoundException | SecurityException error) {
-            call.reject("Could not open the requested link.", error);
+            call.reject("Could not open Google sign-in in an in-app tab.", error);
         }
     }
 
     @PluginMethod
     public void getOAuthCallback(PluginCall call) {
-        Intent launchIntent = getActivity().getIntent();
-        Uri uri = launchIntent == null ? null : launchIntent.getData();
-        if (!isOAuthCallback(uri)) {
+        if (!(getActivity() instanceof MainActivity)) {
             call.resolve();
             return;
         }
 
+        String callbackUrl = ((MainActivity) getActivity()).takeOAuthCallback();
+        if (callbackUrl == null) {
+            call.resolve();
+            return;
+        }
         JSObject result = new JSObject();
-        result.put("url", uri.toString());
-        launchIntent.setData(null);
-        getActivity().setIntent(launchIntent);
+        result.put("url", callbackUrl);
         call.resolve(result);
     }
 
@@ -114,11 +129,16 @@ public class MilkyWayNativePlugin extends Plugin {
         return value == null || value.trim().isEmpty();
     }
 
-    private boolean isOAuthCallback(Uri uri) {
-        return uri != null
-            && "com.masiyatunda.milkyway".equals(uri.getScheme())
-            && "auth".equals(uri.getHost())
-            && "/callback".equals(uri.getPath());
+    private boolean isGoogleAuthorizationUrl(Uri uri) {
+        if (uri == null
+            || !"https".equalsIgnoreCase(uri.getScheme())
+            || uri.getHost() == null
+            || !uri.getHost().toLowerCase(java.util.Locale.ROOT).endsWith(".supabase.co")
+            || !"/auth/v1/authorize".equals(uri.getPath())) {
+            return false;
+        }
+        return "google".equals(uri.getQueryParameter("provider"))
+            && "com.masiyatunda.milkyway://auth/callback".equals(uri.getQueryParameter("redirect_to"));
     }
 
     private void finishApp() {

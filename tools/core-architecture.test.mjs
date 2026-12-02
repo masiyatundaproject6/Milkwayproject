@@ -69,6 +69,7 @@ test('sign-in keeps stored sessions, bypasses cached Supabase responses, and dis
   assert.match(net, /createdClient\.auth\.getSession\(\)/);
   assert.match(net, /exchangeCodeForSession/);
   assert.match(net, /Google OAuth starting/);
+  assert.match(net, /new URL\('\/milkyway\/', location\.origin\)\.href/);
   assert.match(net, /result\.error\.status === 400 && \/invalid\.\?grant\|refresh token\/i/);
   assert.doesNotMatch(auth, /Check your internet and try again/);
   assert.doesNotMatch(auth, /The sign-in service is temporarily unavailable/);
@@ -101,14 +102,37 @@ test('device tiers and responsive shells cover phone, tablet, and desktop layout
   assert.match(worker, /app\/app\.css\?v=38/);
 });
 
-test('Android Google OAuth returns through the app deep link without clearing WebView storage', () => {
+test('Android Google OAuth uses an in-app Custom Tab and returns through the deep link', () => {
   const manifest = readFileSync(new URL('../android/capacitor/app/src/main/AndroidManifest.xml', import.meta.url), 'utf8');
   const plugin = readFileSync(new URL('../android/capacitor/app/src/main/java/com/masiyatunda/milkyway/MilkyWayNativePlugin.java', import.meta.url), 'utf8');
   const activity = readFileSync(new URL('../android/capacitor/app/src/main/java/com/masiyatunda/milkyway/MainActivity.java', import.meta.url), 'utf8');
+  const nativePlugin = readFileSync(new URL('../android/native-src/com/masiyatunda/milkyway/MilkyWayNativePlugin.java', import.meta.url), 'utf8');
+  const nativeActivity = readFileSync(new URL('../android/native-src/com/masiyatunda/milkyway/MainActivity.java', import.meta.url), 'utf8');
+  const net = readFileSync(new URL('../milkyway/app/core/net.js', import.meta.url), 'utf8');
+  const authSheet = readFileSync(new URL('../milkyway/app/ui/auth-sheet.js', import.meta.url), 'utf8');
+  const gradle = readFileSync(new URL('../android/capacitor/app/build.gradle', import.meta.url), 'utf8');
+  const prepare = readFileSync(new URL('../tools/prepare-capacitor-android.mjs', import.meta.url), 'utf8');
   const authConfig = readFileSync(new URL('../supabase/config.toml', import.meta.url), 'utf8');
   assert.match(manifest, /android:scheme="com\.masiyatunda\.milkyway"[\s\S]*android:host="auth"[\s\S]*android:path="\/callback"/);
+  assert.match(manifest, /android\.support\.customtabs\.action\.CustomTabsService/);
   assert.match(plugin, /getOAuthCallback/);
-  assert.match(activity, /mw:oauth-callback/);
+  assert.match(plugin, /openGoogleAuthTab/);
+  assert.match(plugin, /CustomTabsClient\.getPackageName/);
+  assert.match(plugin, /CustomTabsIntent/);
+  assert.match(plugin, /isGoogleAuthorizationUrl/);
+  assert.doesNotMatch(plugin, /Intent\.ACTION_VIEW|openExternal/);
+  assert.match(activity, /window\.__handleNativeAuthCallback/);
+  assert.match(activity, /takeOAuthCallback/);
+  assert.match(net, /globalThis\.__handleNativeAuthCallback = receiveNativeOAuthCallback/);
+  assert.match(net, /bridge\.openGoogleAuthTab/);
+  assert.match(net, /skipBrowserRedirect: true/);
+  assert.match(net, /exchangeCodeForSession/);
+  assert.match(authSheet, /await beginGoogleOAuth\(\)/);
+  assert.match(gradle, /androidx\.browser:browser:1\.8\.0/);
+  assert.match(prepare, /androidx\.browser:browser:1\.8\.0/);
+  assert.match(prepare, /android\.support\.customtabs\.action\.CustomTabsService/);
+  assert.equal(plugin, nativePlugin);
+  assert.equal(activity, nativeActivity);
   assert.match(authConfig, /com\.masiyatunda\.milkyway:\/\/auth\/callback/);
   assert.doesNotMatch(activity, /localStorage|clearCache|clearHistory/);
 });

@@ -45,6 +45,12 @@ if (!updatedGradle.includes('androidx.activity:activity')) {
   const insertionPoint = dependenciesIndex + 'dependencies {'.length;
   updatedGradle = `${updatedGradle.slice(0, insertionPoint)}\n    implementation 'androidx.activity:activity:1.10.1'${updatedGradle.slice(insertionPoint)}`;
 }
+if (!updatedGradle.includes('androidx.browser:browser:')) {
+  const dependenciesIndex = updatedGradle.indexOf('dependencies {');
+  if (dependenciesIndex < 0) throw new Error('Generated Android app has no dependencies block.');
+  const insertionPoint = dependenciesIndex + 'dependencies {'.length;
+  updatedGradle = `${updatedGradle.slice(0, insertionPoint)}\n    implementation 'androidx.browser:browser:1.8.0'${updatedGradle.slice(insertionPoint)}`;
+}
 if (!updatedGradle.includes('com.google.firebase:firebase-messaging')) {
   const dependenciesIndex = updatedGradle.indexOf('dependencies {');
   if (dependenciesIndex < 0) throw new Error('Generated Android app has no dependencies block.');
@@ -84,7 +90,21 @@ for (const file of ['MainActivity.java', 'MilkyWayNativePlugin.java']) {
 cpSync('android/native-src/res', path.join(appRoot, 'src/main/res'), { recursive: true, force: true });
 
 const manifestPath = path.join(appRoot, 'src/main/AndroidManifest.xml');
-const manifest = readFileSync(manifestPath, 'utf8');
+let manifest = readFileSync(manifestPath, 'utf8');
+if (!manifest.includes('android.support.customtabs.action.CustomTabsService')) {
+  const customTabsQuery = `    <queries>
+        <intent>
+            <action android:name="android.support.customtabs.action.CustomTabsService" />
+        </intent>
+    </queries>
+
+`;
+  if (!manifest.includes('    <application')) {
+    throw new Error('Generated Android manifest has an unsupported structure.');
+  }
+  manifest = manifest.replace('    <application', `${customTabsQuery}    <application`);
+  writeFileSync(manifestPath, manifest);
+}
 if (!/android\.permission\.INTERNET/.test(manifest)) {
   throw new Error('Generated Android manifest is missing Internet access permission.');
 }
