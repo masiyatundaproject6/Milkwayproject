@@ -563,7 +563,9 @@ footer { background: #01040a; color: var(--muted); text-align: center; padding: 
 const SUPABASE_URL = "https://vdyjrnkhdegvcgjzvvdk.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_DwtZHY9NxTo2ZCl8lnG3qg_EZwJGpDI";
 
-const _supabase = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+const _supabase = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+  auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, storage: window.localStorage }
+});
 
 const feed = document.getElementById('feed');
 const input = document.getElementById('mediaInput');

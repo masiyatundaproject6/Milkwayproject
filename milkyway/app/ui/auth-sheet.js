@@ -1,6 +1,7 @@
 // Sign-in sheet (email + password through supabase-js, loaded only when this opens).
 import { t, lang, languages, setLanguage } from '../core/i18n.js';
-import { supabase } from '../core/net.js';
+import { auth, beginGoogleOAuth, supabase } from '../core/net.js';
+import { bus } from '../core/events.js';
 import { Sheet } from './sheet.js';
 import { h, icon, toast } from './dom.js';
 import { registrationIdentity } from '../data/usernames.js';
@@ -212,18 +213,23 @@ export class AuthSheet {
         google.disabled = true;
         message.textContent = t('loading');
         try {
-          const sb = await supabase();
-          const { error } = await sb.auth.signInWithOAuth({
-            provider: 'google',
-            options: { redirectTo: `${location.origin}/milkyway/` },
-          });
-          if (error) throw error;
+          await beginGoogleOAuth();
+          if (window.Capacitor?.isNativePlatform?.()) {
+            google.disabled = false;
+            message.textContent = '';
+          }
         } catch (error) {
           google.disabled = false;
           showAuthNotice(authError(error), () => google.click());
         }
       },
     }, h('span', { class: 'auth-google-mark', 'aria-hidden': 'true' }, 'G'), t('continueWithGoogle'));
+    bus.on('auth', () => {
+      if (!auth.signedIn()) return;
+      google.disabled = false;
+      message.textContent = '';
+      this.sheet.close();
+    });
     let mode = 'signin';
     const fieldErrors = new Map([
       [username, usernameError], [email, emailError], [whatsapp, whatsappError],

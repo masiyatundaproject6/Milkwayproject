@@ -64,6 +64,11 @@ test('sign-in keeps stored sessions, bypasses cached Supabase responses, and dis
   assert.match(net, /if \(isConnectivityError\(error\)\) setOnline\(false\);[\s\S]*throw error;/);
   assert.doesNotMatch(net, /t\(timedOut \? 'requestTimeout' : 'connectionLost'\)/);
   assert.match(net, /if \(next \|\| event === 'SIGNED_OUT'\) updateSession\(next, event\)/);
+  assert.match(net, /storage: window\.localStorage/);
+  assert.match(net, /detectSessionInUrl: true/);
+  assert.match(net, /createdClient\.auth\.getSession\(\)/);
+  assert.match(net, /exchangeCodeForSession/);
+  assert.match(net, /Google OAuth starting/);
   assert.match(net, /result\.error\.status === 400 && \/invalid\.\?grant\|refresh token\/i/);
   assert.doesNotMatch(auth, /Check your internet and try again/);
   assert.doesNotMatch(auth, /The sign-in service is temporarily unavailable/);
@@ -72,6 +77,33 @@ test('sign-in keeps stored sessions, bypasses cached Supabase responses, and dis
   assert.match(cache, /SUPABASE_SDK\.test\(address\.pathname\)\) event\.respondWith\(freshAsset\(event, cdn\)\)/);
   assert.match(worker, /milkyway-v252-orbit-connectivity-media/);
   assert.match(worker, /fetch\(event\.request, \{ cache: 'no-cache' \}\)/);
+});
+
+test('Android Google OAuth returns through the app deep link without clearing WebView storage', () => {
+  const manifest = readFileSync(new URL('../android/capacitor/app/src/main/AndroidManifest.xml', import.meta.url), 'utf8');
+  const plugin = readFileSync(new URL('../android/capacitor/app/src/main/java/com/masiyatunda/milkyway/MilkyWayNativePlugin.java', import.meta.url), 'utf8');
+  const activity = readFileSync(new URL('../android/capacitor/app/src/main/java/com/masiyatunda/milkyway/MainActivity.java', import.meta.url), 'utf8');
+  const authConfig = readFileSync(new URL('../supabase/config.toml', import.meta.url), 'utf8');
+  assert.match(manifest, /android:scheme="com\.masiyatunda\.milkyway"[\s\S]*android:host="auth"[\s\S]*android:path="\/callback"/);
+  assert.match(plugin, /getOAuthCallback/);
+  assert.match(activity, /mw:oauth-callback/);
+  assert.match(authConfig, /com\.masiyatunda\.milkyway:\/\/auth\/callback/);
+  assert.doesNotMatch(activity, /localStorage|clearCache|clearHistory/);
+});
+
+test('all Supabase browser clients use the same persistent auth storage settings', () => {
+  const paths = [
+    '../index.html',
+    '../admin.html',
+    '../milkyway/moderation.html',
+    '../sanaa.html',
+    '../media.html',
+    '../careers.html',
+  ];
+  for (const path of paths) {
+    const source = readFileSync(new URL(path, import.meta.url), 'utf8');
+    assert.match(source, /createClient\([\s\S]*?auth:\s*\{[^}]*persistSession:\s*true[^}]*autoRefreshToken:\s*true[^}]*detectSessionInUrl:\s*true[^}]*storage:\s*window\.localStorage/);
+  }
 });
 
 test('email confirmation and reset statuses open an accessible inbox action sheet', () => {

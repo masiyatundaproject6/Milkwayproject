@@ -38,6 +38,94 @@ export const AUTHENTICATION_REQUIRED_EVENT = 'mw:authentication-required';
 
 const projectRef = new URL(config.supabase.url).hostname.split('.')[0];
 const SESSION_KEY = `sb-${projectRef}-auth-token`;
+const NATIVE_OAUTH_CALLBACK = 'com.masiyatunda.milkyway://auth/callback';
+
+function locationHasOAuthCallback(address = location) {
+  const query = new URLSearchParams(address.search);
+  const hash = new URLSearchParams(String(address.hash || '').replace(/^#/, ''));
+  return query.has('code') || query.has('error') || hash.has('access_token')
+    || hash.has('refresh_token') || hash.has('error');
+}
+
+function nativeOAuthBridge() {
+  const capacitor = globalThis.Capacitor;
+  if (!capacitor?.isNativePlatform?.()) return null;
+  return capacitor.Plugins?.MilkyWayNative || capacitor.registerPlugin?.('MilkyWayNative') || null;
+}
+
+async function completeNativeOAuthCallback(value) {
+  let address;
+  try { address = new URL(String(value || '')); }
+  catch { throw new Error('The Android sign-in callback URL is invalid.'); }
+  if (address.protocol !== 'com.masiyatunda.milkyway:' || address.host !== 'auth' || address.pathname !== '/callback') {
+    throw new Error('The Android sign-in callback URL is not recognized.');
+  }
+
+  const query = address.searchParams;
+  const hash = new URLSearchParams(address.hash.replace(/^#/, ''));
+  console.info('[auth] OAuth callback arrived', {
+    platform: 'android',
+    hasCode: query.has('code'),
+    hasAccessToken: hash.has('access_token'),
+    hasRefreshToken: hash.has('refresh_token'),
+  });
+  if (query.has('error')) {
+    throw new Error(query.get('error_description') || query.get('error') || 'Google sign-in was not completed.');
+  }
+
+  const sb = await supabase();
+  if (query.has('code')) {
+    const { data, error } = await sb.auth.exchangeCodeForSession(query.get('code'));
+    if (error) throw error;
+    updateSession(data?.session || null, 'OAUTH_CALLBACK');
+    console.info('[auth] Android OAuth code exchanged', { signedIn: Boolean(data?.session?.user?.id) });
+    return;
+  }
+
+  const accessToken = hash.get('access_token');
+  const refreshToken = hash.get('refresh_token');
+  if (accessToken && refreshToken) {
+    const { data, error } = await sb.auth.setSession({ access_token: accessToken, refresh_token: refreshToken });
+    if (error) throw error;
+    updateSession(data?.session || null, 'OAUTH_CALLBACK');
+    console.info('[auth] Android OAuth tokens stored', { signedIn: Boolean(data?.session?.user?.id) });
+    return;
+  }
+  throw new Error('The Android sign-in callback did not contain an authorization code.');
+}
+
+function receiveNativeOAuthCallback(value) {
+  void completeNativeOAuthCallback(value).catch(error => {
+    console.error('[auth] Android OAuth callback could not be completed', error);
+    dispatchEvent(new CustomEvent('mw:auth-callback-error', {
+      detail: { message: error?.message || 'Google sign-in could not be completed.' },
+    }));
+  });
+}
+
+const webOAuthCallback = !nativeOAuthBridge() && locationHasOAuthCallback();
+if (webOAuthCallback) {
+  const query = new URLSearchParams(location.search);
+  const hash = new URLSearchParams(location.hash.replace(/^#/, ''));
+  console.info('[auth] OAuth callback arrived', {
+    platform: 'web',
+    origin: location.origin,
+    hasCode: query.has('code'),
+    hasAccessToken: hash.has('access_token'),
+    hasRefreshToken: hash.has('refresh_token'),
+  });
+}
+
+addEventListener('mw:oauth-callback', event => {
+  receiveNativeOAuthCallback(event.detail?.url || event.detail);
+});
+
+const nativeBridge = nativeOAuthBridge();
+if (nativeBridge?.getOAuthCallback) {
+  nativeBridge.getOAuthCallback()
+    .then(result => { if (result?.url) receiveNativeOAuthCallback(result.url); })
+    .catch(error => console.error('[auth] Could not read the Android sign-in callback', error));
+}
 
 function readStoredSession() {
   try {
@@ -63,7 +151,10 @@ function updateSession(next, event) {
   const beforeId = session?.user?.id || null;
   const beforeAuthorized = auth.signedIn();
   session = next || null;
-  if ((session?.user?.id || null) !== beforeId || auth.signedIn() !== beforeAuthorized || event === 'SIGNED_OUT') {
+  const userId = session?.user?.id || null;
+  const identityChanged = userId !== beforeId;
+  if (identityChanged) console.info('[auth] session identity changed', { previousUserId: beforeId, userId, event });
+  if (identityChanged || auth.signedIn() !== beforeAuthorized || event === 'SIGNED_OUT' || event === 'SIGNED_IN') {
     bus.emit('auth', auth.user);
   }
 }
@@ -115,18 +206,66 @@ function enforceAuthenticatedMutation(input, method) {
 export function supabase() {
   if (client) return Promise.resolve(client);
   clientPromise ||= loadSupabase().then(sdk => {
-    client = sdk.createClient(config.supabase.url, config.supabase.anonKey, {
-      auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
+    const createdClient = sdk.createClient(config.supabase.url, config.supabase.anonKey, {
+      auth: {
+        persistSession: true,
+        autoRefreshToken: true,
+        detectSessionInUrl: true,
+        storage: window.localStorage,
+      },
       global: { fetch: supabaseFetch },
       realtime: { params: { eventsPerSecond: 20 } },
     });
-    client.auth.onAuthStateChange((event, next) => {
+    client = createdClient;
+    createdClient.auth.onAuthStateChange((event, next) => {
+      console.info('[auth] onAuthStateChange', {
+        event,
+        userId: next?.user?.id || null,
+        signedIn: Boolean(next?.user?.id && next?.access_token),
+      });
       // An empty INITIAL_SESSION must not erase a valid session read synchronously above.
       if (next || event === 'SIGNED_OUT') updateSession(next, event);
     });
-    return client;
+    console.info('[auth] getSession starting', { origin: location.origin });
+    return createdClient.auth.getSession().then(({ data, error }) => {
+      if (error) {
+        console.error('[auth] getSession failed', error);
+        return createdClient;
+      }
+      if (data?.session || !session) updateSession(data?.session || null, 'GET_SESSION');
+      console.info('[auth] getSession completed', {
+        signedIn: auth.signedIn(),
+        userId: auth.userId,
+        sdkReturnedSession: Boolean(data?.session?.user?.id),
+      });
+      return createdClient;
+    });
   }).catch(error => { clientPromise = null; throw error; });
   return clientPromise;
+}
+
+export async function beginGoogleOAuth() {
+  const sb = await supabase();
+  const bridge = nativeOAuthBridge();
+  const redirectTo = bridge ? NATIVE_OAUTH_CALLBACK : new URL('/milkyway/', location.origin).href;
+  console.info('[auth] Google OAuth starting', {
+    platform: bridge ? 'android' : 'web',
+    redirectTo,
+  });
+  const { data, error } = await sb.auth.signInWithOAuth({
+    provider: 'google',
+    options: {
+      redirectTo,
+      queryParams: { prompt: 'select_account' },
+      ...(bridge ? { skipBrowserRedirect: true } : {}),
+    },
+  });
+  if (error) throw error;
+  if (!bridge) return;
+  if (!data?.url) throw new Error('Google sign-in did not return an authorization URL.');
+  if (new URL(data.url).protocol !== 'https:') throw new Error('Google sign-in returned an invalid authorization URL.');
+  if (typeof bridge.openExternal !== 'function') throw new Error('Android Google sign-in is unavailable in this app version.');
+  await bridge.openExternal({ url: data.url });
 }
 
 // Other tabs signing in/out.
@@ -234,3 +373,6 @@ export const rest = (path, { prefer = 'return=minimal', ...options } = {}) =>
 
 // Warm supabase-js once the app is idle (token refresh + realtime later cost nothing on the critical path).
 if (session) idle(() => supabase().catch(() => {}), 4000);
+if (webOAuthCallback) {
+  supabase().catch(error => console.error('[auth] OAuth callback session initialization failed', error));
+}

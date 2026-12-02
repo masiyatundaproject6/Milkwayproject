@@ -25,6 +25,9 @@ const soon = () => toast(t('soon'));
 
 const $ = id => document.getElementById(id);
 const shell = document.documentElement;
+addEventListener('mw:auth-callback-error', event => {
+  toast(event.detail?.message || t('authGenericError'));
+});
 const hasOpenSheet = () => [...document.querySelectorAll('.sheet-layer')].some(layer => !layer.hidden);
 const syncPlayback = () => playback.suspend(shell.dataset.view !== 'home'
   || hasOpenSheet() || Boolean(document.querySelector('.pv-layer:not([hidden])')));
@@ -617,13 +620,13 @@ document.addEventListener('visibilitychange', () => {
   $('netBanner').hidden = true;
   scheduleConnectivityRefresh();
 });
-let syncingGoogleProfile = false;
+const syncingGoogleProfiles = new Set();
 async function syncGoogleProfile() {
-  if (!auth.googleAuthenticated || syncingGoogleProfile) return;
+  if (!auth.googleAuthenticated) return;
   const user = auth.user;
   const userId = auth.userId;
-  if (!user || !userId) return;
-  syncingGoogleProfile = true;
+  if (!user || !userId || syncingGoogleProfiles.has(userId)) return;
+  syncingGoogleProfiles.add(userId);
   try {
     const sb = await supabase();
     const { data: existing, error: existingError } = await sb.from('mw_profiles')
@@ -660,7 +663,8 @@ async function syncGoogleProfile() {
     console.error('[auth] Google profile could not be synchronized', error);
     toast(error.message || 'Your Google profile could not be saved. Please try again.');
   } finally {
-    syncingGoogleProfile = false;
+    syncingGoogleProfiles.delete(userId);
+    if (auth.googleAuthenticated && auth.userId !== userId) void syncGoogleProfile();
   }
 }
 bus.on('auth', () => {

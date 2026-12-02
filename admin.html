@@ -83,7 +83,7 @@ body{margin:0;font-family:Inter,Segoe UI,Arial;background:#f4f7fb;color:#172033}
 <script>
 const SUPABASE_URL="https://vdyjrnkhdegvcgjzvvdk.supabase.co";
 const SUPABASE_ANON_KEY="sb_publishable_DwtZHY9NxTo2ZCl8lnG3qg_EZwJGpDI";
-const sb=supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);
+const sb=supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true,storage:window.localStorage}});
 const $=id=>document.getElementById(id);
 function safeAdminMediaUrl(value){if(typeof value!=='string'||!value.trim())return'';try{const url=new URL(value.trim(),location.origin);if(!['https:','http:'].includes(url.protocol))return'';if(url.origin!==location.origin&&url.protocol!=='https:')return'';return url.href}catch{return''}}
 function adminMediaNode(value,video=false,width=320){const media=document.createElement(video?'video':'img');media.className='thumb';if(video){media.controls=true;media.preload='metadata';const source=safeAdminMediaUrl(value);if(source)media.src=source}else{media.loading='lazy';media.decoding='async';media.alt='';const original=safeAdminMediaUrl(value)||new URL('/placeholder.svg',location.origin).href;media.src=safeAdminMediaUrl(window.MilkyWayMedia?.image(original,width))||original}return media}

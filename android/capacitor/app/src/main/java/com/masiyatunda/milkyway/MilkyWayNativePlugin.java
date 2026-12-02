@@ -55,6 +55,22 @@ public class MilkyWayNativePlugin extends Plugin {
     }
 
     @PluginMethod
+    public void getOAuthCallback(PluginCall call) {
+        Intent launchIntent = getActivity().getIntent();
+        Uri uri = launchIntent == null ? null : launchIntent.getData();
+        if (!isOAuthCallback(uri)) {
+            call.resolve();
+            return;
+        }
+
+        JSObject result = new JSObject();
+        result.put("url", uri.toString());
+        launchIntent.setData(null);
+        getActivity().setIntent(launchIntent);
+        call.resolve(result);
+    }
+
+    @PluginMethod
     public void configureFirebase(PluginCall call) {
         String appId = call.getString("appId");
         String apiKey = call.getString("apiKey");
@@ -96,6 +112,13 @@ public class MilkyWayNativePlugin extends Plugin {
 
     private boolean isBlank(String value) {
         return value == null || value.trim().isEmpty();
+    }
+
+    private boolean isOAuthCallback(Uri uri) {
+        return uri != null
+            && "com.masiyatunda.milkyway".equals(uri.getScheme())
+            && "auth".equals(uri.getHost())
+            && "/callback".equals(uri.getPath());
     }
 
     private void finishApp() {
