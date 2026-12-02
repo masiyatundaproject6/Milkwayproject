@@ -1,6 +1,6 @@
 // Sign-in sheet (email + password through supabase-js, loaded only when this opens).
 import { t, lang, languages, setLanguage } from '../core/i18n.js';
-import { auth, beginGoogleOAuth, supabase } from '../core/net.js';
+import { auth, beginGoogleOAuth, passwordRecoveryRedirectTo, supabase } from '../core/net.js';
 import { bus } from '../core/events.js';
 import { Sheet } from './sheet.js';
 import { h, icon, toast } from './dom.js';
@@ -169,9 +169,8 @@ export class AuthSheet {
     };
     confirmationNotice.setAttribute('aria-controls', emailActionSheet.sheet.root.id);
     let submittedEmail = '';
-    let emailActionKind = 'confirm';
     confirmationNotice.addEventListener('click', () => {
-      emailActionSheet.open({ email: submittedEmail, kind: emailActionKind });
+      emailActionSheet.open({ email: submittedEmail, kind: 'confirm' });
     });
     const close = h('button', {
       class: 'auth-close', type: 'button', 'aria-label': t('close'), title: t('close'),
@@ -191,14 +190,10 @@ export class AuthSheet {
           const sb = await supabase();
           submittedEmail = email.value.trim();
           const { error } = await sb.auth.resetPasswordForEmail(submittedEmail, {
-            redirectTo: `${location.origin}/milkyway/`,
+            redirectTo: passwordRecoveryRedirectTo(),
           });
           if (error) throw error;
-          emailActionKind = 'reset';
-          confirmationNotice.textContent = `${t('resetSent')} ${submittedEmail}.`;
-          confirmationNotice.hidden = false;
-          message.textContent = '';
-          emailActionSheet.open({ email: submittedEmail, kind: emailActionKind });
+          message.textContent = t('passwordRecoverySent').replace('{email}', submittedEmail);
         } catch (error) {
           showAuthNotice(authError(error), () => forgotPassword.click());
         } finally {
@@ -409,7 +404,6 @@ export class AuthSheet {
           whatsapp.value = '';
           if (mode === 'signup' && !data.session) {
             submittedEmail = email.value.trim();
-            emailActionKind = 'confirm';
             message.textContent = '';
             confirmationNotice.textContent = t('confirmEmailSent');
             confirmationNotice.hidden = false;

@@ -39,6 +39,13 @@ export const AUTHENTICATION_REQUIRED_EVENT = 'mw:authentication-required';
 const projectRef = new URL(config.supabase.url).hostname.split('.')[0];
 const SESSION_KEY = `sb-${projectRef}-auth-token`;
 const NATIVE_OAUTH_CALLBACK = 'com.masiyatunda.milkyway://auth/callback';
+let passwordRecoveryNotified = false;
+
+function notifyPasswordRecovery() {
+  if (passwordRecoveryNotified) return;
+  passwordRecoveryNotified = true;
+  dispatchEvent(new Event('mw:password-recovery'));
+}
 
 function locationHasOAuthCallback(address = location) {
   const query = new URLSearchParams(address.search);
@@ -63,7 +70,8 @@ async function completeNativeOAuthCallback(value) {
 
   const query = address.searchParams;
   const hash = new URLSearchParams(address.hash.replace(/^#/, ''));
-  console.info('[auth] OAuth callback arrived', {
+  const recoveringPassword = query.get('flow') === 'recovery';
+  console.info('[auth] Auth callback arrived', {
     platform: 'android',
     hasCode: query.has('code'),
     hasAccessToken: hash.has('access_token'),
@@ -78,7 +86,8 @@ async function completeNativeOAuthCallback(value) {
     const { data, error } = await sb.auth.exchangeCodeForSession(query.get('code'));
     if (error) throw error;
     updateSession(data?.session || null, 'OAUTH_CALLBACK');
-    console.info('[auth] Android OAuth code exchanged', { signedIn: Boolean(data?.session?.user?.id) });
+    console.info('[auth] Android callback code exchanged', { signedIn: Boolean(data?.session?.user?.id) });
+    if (recoveringPassword && data?.session?.user?.id) notifyPasswordRecovery();
     return;
   }
 
@@ -88,7 +97,8 @@ async function completeNativeOAuthCallback(value) {
     const { data, error } = await sb.auth.setSession({ access_token: accessToken, refresh_token: refreshToken });
     if (error) throw error;
     updateSession(data?.session || null, 'OAUTH_CALLBACK');
-    console.info('[auth] Android OAuth tokens stored', { signedIn: Boolean(data?.session?.user?.id) });
+    console.info('[auth] Android callback tokens stored', { signedIn: Boolean(data?.session?.user?.id) });
+    if (data?.session?.user?.id && (recoveringPassword || hash.get('type') === 'recovery')) notifyPasswordRecovery();
     return;
   }
   throw new Error('The Android sign-in callback did not contain an authorization code.');
@@ -96,7 +106,7 @@ async function completeNativeOAuthCallback(value) {
 
 function receiveNativeOAuthCallback(value) {
   void completeNativeOAuthCallback(value).catch(error => {
-    console.error('[auth] Android OAuth callback could not be completed', error);
+    console.error('[auth] Android auth callback could not be completed', error);
     dispatchEvent(new CustomEvent('mw:auth-callback-error', {
       detail: { message: error?.message || 'Google sign-in could not be completed.' },
     }));
@@ -104,6 +114,9 @@ function receiveNativeOAuthCallback(value) {
 }
 
 const webOAuthCallback = !nativeOAuthBridge() && locationHasOAuthCallback();
+const webPasswordRecoveryCallback = !nativeOAuthBridge()
+  && (new URLSearchParams(location.search).get('flow') === 'recovery'
+    || new URLSearchParams(location.hash.replace(/^#/, '')).get('type') === 'recovery');
 if (webOAuthCallback) {
   const query = new URLSearchParams(location.search);
   const hash = new URLSearchParams(location.hash.replace(/^#/, ''));
@@ -225,6 +238,7 @@ export function supabase() {
       });
       // An empty INITIAL_SESSION must not erase a valid session read synchronously above.
       if (next || event === 'SIGNED_OUT') updateSession(next, event);
+      if (event === 'PASSWORD_RECOVERY' && next?.user?.id) notifyPasswordRecovery();
     });
     console.info('[auth] getSession starting', { origin: location.origin });
     return createdClient.auth.getSession().then(({ data, error }) => {
@@ -238,10 +252,18 @@ export function supabase() {
         userId: auth.userId,
         sdkReturnedSession: Boolean(data?.session?.user?.id),
       });
+      if (webPasswordRecoveryCallback && auth.signedIn()) notifyPasswordRecovery();
       return createdClient;
     });
   }).catch(error => { clientPromise = null; throw error; });
   return clientPromise;
+}
+
+export function passwordRecoveryRedirectTo() {
+  const bridge = nativeOAuthBridge();
+  return bridge
+    ? `${NATIVE_OAUTH_CALLBACK}?flow=recovery`
+    : new URL('/milkyway/?flow=recovery', location.origin).href;
 }
 
 export async function beginGoogleOAuth() {

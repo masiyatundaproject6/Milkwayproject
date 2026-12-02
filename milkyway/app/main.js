@@ -28,6 +28,14 @@ const shell = document.documentElement;
 addEventListener('mw:auth-callback-error', event => {
   toast(event.detail?.message || t('authGenericError'));
 });
+addEventListener('mw:password-recovery', () => {
+  import('./ui/password-sheet.js')
+    .then(({ openPasswordSheet }) => openPasswordSheet({ recovery: true }))
+    .catch(error => {
+      console.error('[auth] password recovery form could not be opened', error);
+      toast(t('authGenericError'));
+    });
+});
 const hasOpenSheet = () => [...document.querySelectorAll('.sheet-layer')].some(layer => !layer.hidden);
 const syncPlayback = () => playback.suspend(shell.dataset.view !== 'home'
   || hasOpenSheet() || Boolean(document.querySelector('.pv-layer:not([hidden])')));

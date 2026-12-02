@@ -12,6 +12,7 @@ import { Sheet } from './sheet.js';
 import { h, icon, avatar, count, ago, toast } from './dom.js';
 import { isOwnerAccount, ownerVerified } from './admin-view.js';
 import { EmailActionSheet } from './email-action-sheet.js';
+import { openPasswordSheet } from './password-sheet.js';
 
 let adminView = null;
 const openAdmin = () => (adminView ||= import('./admin-view.js').then(m => new m.AdminView())).then(view => view.open());
@@ -510,40 +511,7 @@ export class NovaMenu {
 
   // ---- Password ----------------------------------------------------------------------------------------------
   #password() {
-    const first = h('input', { class: 'field', type: 'password', autocomplete: 'new-password', minlength: '8', placeholder: t('newPassword'), 'aria-label': t('newPassword') });
-    const second = h('input', { class: 'field', type: 'password', autocomplete: 'new-password', minlength: '8', placeholder: t('confirmPassword'), 'aria-label': t('confirmPassword') });
-    const note = status();
-    const submit = h('button', { class: 'pill-btn hot wide', type: 'submit' }, t('changePassword'));
-    const resetNote = status();
-    const reset = h('button', { class: 'pill-btn wide', type: 'button', onclick: async () => {
-      const email = auth.user?.email;
-      if (!email) { resetNote.textContent = t('invalidEmail'); return; }
-      reset.disabled = true; resetNote.textContent = t('loading');
-      try {
-        const sb = await supabase();
-        const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: `${location.origin}/milkyway/` });
-        if (error) throw error;
-        resetNote.textContent = `${t('resetSent')} ${email}`;
-        this.emailActionSheet.open({ email, kind: 'reset' });
-      } catch (error) { fail(resetNote, error); }
-      reset.disabled = false;
-    } }, t('resetPassword'));
-    this.#screen(t('changePassword'),
-      h('form', { class: 'stack', onsubmit: async event => {
-        event.preventDefault();
-        if (first.value.length < 8) { note.textContent = t('passwordRule'); return; }
-        if (first.value !== second.value) { note.textContent = t('passwordMismatch'); return; }
-        submit.disabled = true; note.textContent = t('loading');
-        try {
-          const sb = await supabase();
-          const { error } = await sb.auth.updateUser({ password: first.value });
-          if (error) throw error;
-          first.value = ''; second.value = '';
-          note.textContent = t('passwordChanged');
-        } catch (error) { fail(note, error); }
-        submit.disabled = false;
-      } }, first, second, submit, note),
-      h('p', { class: 'nova-section' }, t('forgotPassword')), reset, resetNote);
+    openPasswordSheet();
   }
 
   // ---- Language ----------------------------------------------------------------------------------------------

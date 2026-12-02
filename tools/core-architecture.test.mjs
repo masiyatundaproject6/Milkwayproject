@@ -75,7 +75,7 @@ test('sign-in keeps stored sessions, bypasses cached Supabase responses, and dis
   assert.match(cache, /request\.headers\.has\('apikey'\)/);
   assert.match(cache, /const supabaseServiceRequest = address\.hostname\.endsWith\('\.supabase\.co'\)/);
   assert.match(cache, /SUPABASE_SDK\.test\(address\.pathname\)\) event\.respondWith\(freshAsset\(event, cdn\)\)/);
-  assert.match(worker, /milkyway-v252-orbit-connectivity-media/);
+  assert.match(worker, /milkyway-v254-password-modal/);
   assert.match(worker, /fetch\(event\.request, \{ cache: 'no-cache' \}\)/);
 });
 
@@ -106,30 +106,45 @@ test('all Supabase browser clients use the same persistent auth storage settings
   }
 });
 
-test('email confirmation and reset statuses open an accessible inbox action sheet', () => {
+test('email confirmation stays separate while password recovery opens an in-app form', () => {
   const auth = readFileSync(new URL('../milkyway/app/ui/auth-sheet.js', import.meta.url), 'utf8');
   const emailSheet = readFileSync(new URL('../milkyway/app/ui/email-action-sheet.js', import.meta.url), 'utf8');
   const settings = readFileSync(new URL('../milkyway/app/ui/settings-view.js', import.meta.url), 'utf8');
+  const passwordSheet = readFileSync(new URL('../milkyway/app/ui/password-sheet.js', import.meta.url), 'utf8');
+  const net = readFileSync(new URL('../milkyway/app/core/net.js', import.meta.url), 'utf8');
   const strings = readFileSync(new URL('../milkyway/app/core/i18n.js', import.meta.url), 'utf8');
   const styles = readFileSync(new URL('../milkyway/app/app.css', import.meta.url), 'utf8');
   assert.match(auth, /class: 'auth-message auth-confirmation-notice', type: 'button', hidden: true/);
   assert.match(auth, /confirmationNotice\.addEventListener\('click', \(\) => \{[\s\S]*emailActionSheet\.open/);
-  assert.match(auth, /emailActionSheet\.open\(\{ email: submittedEmail, kind: emailActionKind \}\)/);
-  assert.match(auth, /emailActionKind = 'confirm'/);
-  assert.match(auth, /emailActionKind = 'reset'/);
+  assert.match(auth, /emailActionSheet\.open\(\{ email: submittedEmail, kind: 'confirm' \}\)/);
+  assert.match(auth, /resetPasswordForEmail\(submittedEmail,[\s\S]*passwordRecoveryRedirectTo\(\)/);
+  assert.match(auth, /passwordRecoverySent/);
+  assert.doesNotMatch(auth, /emailActionSheet\.open\(\{ email: submittedEmail, kind: 'reset' \}\)/);
   assert.match(auth, /confirmationNotice\.hidden = false/);
   assert.match(emailSheet, /https:\/\/mail\.google\.com\/mail\/u\/0\//);
   assert.match(emailSheet, /mailto:\$\{recipient\}\?subject=/);
   assert.match(emailSheet, /onclick: \(\) => this\.sheet\.close\(\)/);
+  assert.match(settings, /openPasswordSheet\(\)/);
+  assert.doesNotMatch(settings, /resetPasswordForEmail/);
   assert.match(settings, /emailActionSheet\.open\(\{ email, kind: 'change' \}\)/);
-  assert.match(settings, /emailActionSheet\.open\(\{ email, kind: 'reset' \}\)/);
+  assert.match(passwordSheet, /sb\.auth\.updateUser\(\{ password: this\.password\.value \}\)/);
+  assert.match(passwordSheet, /this\.password\.value\.length < 8/);
+  assert.match(passwordSheet, /this\.password\.value !== this\.confirmation\.value/);
+  assert.match(passwordSheet, /passwordUpdateFailed/);
+  assert.match(passwordSheet, /novalidate: true/);
+  assert.match(net, /mw:password-recovery/);
+  assert.match(net, /flow=recovery/);
+  assert.match(readFileSync(new URL('../milkyway/sw.js', import.meta.url), 'utf8'), /app\/ui\/password-sheet\.js/);
   assert.match(strings, /confirmEmailInstructions: 'We sent a confirmation link/);
   assert.match(strings, /resetEmailInstructions: 'We sent a password reset link/);
   assert.match(strings, /notNow: 'Not now'/);
   assert.match(strings, /notNow: 'Si sasa'/);
   assert.match(strings, /confirmEmailFallback: 'If nothing opens, check your inbox/);
+  assert.match(strings, /passwordRecoveryReady: 'Choose a new password/);
+  assert.match(strings, /passwordRecoveryReady: 'Weka nenosiri jipya/);
   assert.match(styles, /\.auth-confirmation-notice \{[^}]*cursor: pointer/);
   assert.match(styles, /\.auth-confirmation-actions \{ display: grid/);
+  assert.match(styles, /\.password-sheet-actions \{ display: grid/);
   assert.match(styles, /env\(safe-area-inset-bottom/);
 });
 
@@ -1029,7 +1044,7 @@ test('Orbit feed subscribes to global post changes and Supabase publishes mw_pos
   assert.match(cache, /fetch\(request, \{ cache: 'no-cache' \}\)[\s\S]*try \{\s*return await refresh\(\);\s*\} catch \{\s*return saved \|\|/);
   assert.doesNotMatch(worker, /savedVideo|VIDEO_CACHES|mw-reconnect|caches\.open\('mw-media-v1'\)/);
   assert.match(worker, /directMedia:\s*true/);
-  assert.match(worker, /milkyway-v253-orbit-media-direct/);
+  assert.match(worker, /milkyway-v254-password-modal/);
 });
 
 test('DM call schema migration repairs call columns and reloads PostgREST schema', () => {
