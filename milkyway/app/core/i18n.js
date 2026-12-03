@@ -271,7 +271,10 @@ const strings = {
     settingsSaved: 'Settings saved', update: 'Update', manage: 'Manage', wallet: 'Wallet',
     // Messages & calls
     newChat: 'New message', searchPeople: 'Search people by name or @username', noResults: 'No one found', typeMessage: 'Message…',
-    cantMessage: 'This person is not accepting messages from you', messageFailed: 'Message not sent', audioCall: 'Audio call',
+    cantMessage: 'This person is not accepting messages from you', messageFailed: 'Message not sent',
+    messageSessionChanged: 'Your sign-in changed while sending. Please refresh and try again.',
+    messagePermissionIssue: 'We could not verify permission to send this message. Refresh and try again.',
+    audioCall: 'Audio call',
     videoCall: 'Video call', calling: 'Calling…', ringing: 'Ringing…', incomingAudio: 'Incoming audio call', incomingVideo: 'Incoming video call',
     callControls: 'Call controls',
     callAcceptVideo: 'Accept with video', callAcceptAudio: 'Accept audio call', callAcceptAudioOnly: 'Accept audio only',
@@ -612,7 +615,10 @@ const strings = {
     settingsSaved: 'Mipangilio imehifadhiwa', update: 'Badilisha', manage: 'Simamia', wallet: 'Pochi',
     // Ujumbe na simu
     newChat: 'Ujumbe mpya', searchPeople: 'Tafuta watu kwa jina au @jina', noResults: 'Hakuna aliyepatikana', typeMessage: 'Ujumbe…',
-    cantMessage: 'Mtu huyu hapokei ujumbe kutoka kwako', messageFailed: 'Ujumbe haukutumwa', audioCall: 'Simu ya sauti',
+    cantMessage: 'Mtu huyu hapokei ujumbe kutoka kwako', messageFailed: 'Ujumbe haukutumwa',
+    messageSessionChanged: 'Kuingia kwako kulibadilika wakati wa kutuma. Onyesha upya kisha ujaribu tena.',
+    messagePermissionIssue: 'Imeshindikana kuthibitisha ruhusa ya kutuma ujumbe. Onyesha upya kisha ujaribu tena.',
+    audioCall: 'Simu ya sauti',
     videoCall: 'Simu ya video', calling: 'Inapiga…', ringing: 'Inaita…', incomingAudio: 'Simu ya sauti inaingia', incomingVideo: 'Simu ya video inaingia',
     callControls: 'Vidhibiti vya simu',
     callAcceptVideo: 'Kubali kwa video', callAcceptAudio: 'Kubali simu ya sauti', callAcceptAudioOnly: 'Kubali sauti pekee',

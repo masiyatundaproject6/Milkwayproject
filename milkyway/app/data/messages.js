@@ -84,6 +84,28 @@ export async function sendMessage(peer, body) {
   return message;
 }
 
+export async function diagnoseMessageSendFailure(error, peer, senderId) {
+  const errorText = [error?.message, error?.details, error?.hint].filter(Boolean).join(' ');
+  if (error?.status !== 403 && error?.code !== '42501' && !/row-level security/i.test(errorText)) return null;
+  try {
+    const client = await supabase();
+    const { data: userData, error: userError } = await client.auth.getUser();
+    if (userError) throw userError;
+    const authenticatedId = userData?.user?.id || '';
+    if (!authenticatedId || authenticatedId !== senderId) return 'session-changed';
+    const { data: allowed, error: policyError } = await client.rpc('mw_dm_contact_allowed', {
+      sender: authenticatedId, receiver: peer,
+    });
+    if (policyError) throw policyError;
+    return allowed === false ? 'privacy' : allowed === true ? 'policy-mismatch' : 'unknown';
+  } catch (diagnosticError) {
+    console.error('[dm] send permission diagnosis failed', {
+      status: diagnosticError?.status, code: diagnosticError?.code,
+    }, diagnosticError);
+    return 'unknown';
+  }
+}
+
 export async function sendOneViewText(peer, body) {
   const text = String(body || '').trim().slice(0, 12000);
   if (!text) throw new Error('Empty message');

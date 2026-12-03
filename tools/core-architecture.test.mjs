@@ -373,6 +373,9 @@ test('group management schema and UI implement guarded joins, invitations and co
   assert.match(api, /\['id', 'name', \.\.\.optionalColumns, 'created_at'\]/);
   assert.match(api, /optionalColumns\.delete\(missing\)/);
   assert.match(api, /async function loadGroup/);
+  assert.match(api, /async function loadGroupMembers/);
+  assert.match(api, /mw_dm_group_members\?select=role&group_id/);
+  assert.match(readFileSync(new URL('../milkyway/app/data/groups.js', import.meta.url), 'utf8'), /return !status \|\| \['active', 'approved'\]\.includes\(status\)/);
   assert.match(reliabilityMigration, /add column if not exists caption text not null default ''/i);
   assert.match(reliabilityMigration, /add column if not exists description text not null default ''/i);
   assert.match(api, /created_by: group\.created_by/);
@@ -403,6 +406,8 @@ test('group management schema and UI implement guarded joins, invitations and co
   assert.match(repair, /Only group admins or the creator can delete the group/);
   assert.match(repair, /supabase\/migrations\/20261219_milkyway_dm_privacy_calls_groups\.sql/);
   assert.match(bootstrap, /supabase\/migrations\/20261219_milkyway_dm_privacy_calls_groups\.sql/);
+  assert.match(repair, /supabase\/migrations\/20261220_milkyway_dm_privacy_metadata_fallback\.sql/);
+  assert.match(bootstrap, /supabase\/migrations\/20261220_milkyway_dm_privacy_metadata_fallback\.sql/);
   assert.equal(bootstrap, repair);
 });
 
@@ -683,6 +688,44 @@ async function call(query, headers = {}) {
   return { status, payload };
 }
 
+test('legacy message privacy settings match the profile or saved Auth preference used by RLS', async () => {
+  const originalFetch = globalThis.fetch;
+  let user = { id: A, user_metadata: {} };
+  let profileRule = 'nobody';
+  let profileReads = 0;
+  globalThis.fetch = async input => {
+    const url = String(input);
+    if (url.endsWith('/auth/v1/user')) return new Response(JSON.stringify(user), { status: 200 });
+    if (url.includes('/rpc/mw_get_preferences')) {
+      return new Response(JSON.stringify({ message: 'Could not find the function public.mw_get_preferences' }), {
+        status: 404, headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    if (url.includes('/rest/v1/mw_profiles?')) {
+      profileReads++;
+      return new Response(JSON.stringify([{ allow_messages: profileRule }]), { status: 200 });
+    }
+    throw new Error(`Unexpected legacy preference request: ${url}`);
+  };
+  try {
+    const request = () => runApi('milkyway-account', new Request('https://www.masiyatunda.com/api/milkyway-account?action=preferences', {
+      headers: { authorization: 'Bearer test-token' },
+    }));
+    let response = await request();
+    assert.equal(response.status, 200);
+    let result = await response.json();
+    assert.equal(result.preferences.allowMessages, 'nobody');
+    assert.equal(profileReads, 1);
+
+    user = { id: A, user_metadata: { mw_preferences: { allowMessages: 'everyone' } } };
+    response = await request();
+    assert.equal(response.status, 200);
+    result = await response.json();
+    assert.equal(result.preferences.allowMessages, 'everyone');
+    assert.equal(profileReads, 1);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
 test('group creation API validates join mode and delegates creation to the secure RPC', async () => {
   const originalFetch = globalThis.fetch;
   const groupId = P(95);
@@ -720,6 +763,12 @@ test('group list keeps Walkie-Talkie conversations available when newer group co
     urls.push(url);
     if (url.includes('/auth/v1/user')) return new Response(JSON.stringify({ id: A }), { status: 200 });
     if (url.includes('/rest/v1/mw_dm_group_members?')) {
+      if (url.includes('join_status')) {
+        return new Response(JSON.stringify({
+          code: '42703',
+          message: 'column mw_dm_group_members.join_status does not exist',
+        }), { status: 400, headers: { 'Content-Type': 'application/json' } });
+      }
       if (url.includes('avatar_url')) {
         return new Response(JSON.stringify({
           code: '42703',
@@ -740,7 +789,6 @@ test('group list keeps Walkie-Talkie conversations available when newer group co
       }
       return new Response(JSON.stringify([{
         role: 'member',
-        join_status: 'active',
         mw_dm_groups: { id: P(97), name: 'Community', caption: '' },
       }]), { status: 200, headers: { 'Content-Type': 'application/json' } });
     }
@@ -764,16 +812,60 @@ test('group list keeps Walkie-Talkie conversations available when newer group co
     assert.equal(result.groups[0].name, 'Community');
     assert.equal(result.groups[0].avatar_url, '');
     assert.equal(result.groups[0].join_mode, 'invite_only');
+    assert.equal(result.groups[0].join_status, 'active');
+    assert.equal(result.groups[0].is_active, true);
     const groupQueries = urls.filter(url => url.includes('/rest/v1/mw_dm_group_members?'));
-    assert.equal(groupQueries.length, 4);
-    assert.match(groupQueries[0], /avatar_url/);
-    assert.match(groupQueries[1], /join_mode/);
-    assert.match(groupQueries[2], /caption/);
-    assert.doesNotMatch(groupQueries[3], /caption|avatar_url|join_mode/);
+    assert.equal(groupQueries.length, 5);
+    assert.match(groupQueries[0], /join_status/);
+    assert.match(groupQueries[1], /avatar_url/);
+    assert.match(groupQueries[2], /join_mode/);
+    assert.match(groupQueries[3], /caption/);
+    assert.doesNotMatch(groupQueries[4], /join_status|caption|avatar_url|join_mode/);
     const createdGroupQueries = urls.filter(url => url.includes('/rest/v1/mw_dm_groups?'));
     assert.equal(createdGroupQueries.length, 2);
     assert.match(createdGroupQueries[0], /caption/);
     assert.doesNotMatch(createdGroupQueries[1], /caption/);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test('group detail falls back when legacy membership columns are absent', async () => {
+  const originalFetch = globalThis.fetch;
+  const id = P(98);
+  const memberQueries = [];
+  globalThis.fetch = async (input, init = {}) => {
+    const url = String(input);
+    if (url.includes('/auth/v1/user')) return new Response(JSON.stringify({ id: A }), { status: 200 });
+    if (url.includes('/rest/v1/mw_dm_groups?')) {
+      return new Response(JSON.stringify([{ id, name: 'Legacy', created_by: A, join_mode: 'invite_only' }]), { status: 200 });
+    }
+    if (url.includes('/rest/v1/mw_dm_group_members?')) {
+      memberQueries.push(url);
+      if (url.includes('join_status')) {
+        return new Response(JSON.stringify({ code: '42703', message: 'column mw_dm_group_members.join_status does not exist' }), {
+          status: 400, headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.includes('invited_by')) {
+        return new Response(JSON.stringify({ code: '42703', message: 'column mw_dm_group_members.invited_by does not exist' }), {
+          status: 400, headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify([{ user_id: A, role: 'admin', joined_at: new Date().toISOString() }]), { status: 200 });
+    }
+    if (url.includes('/rest/v1/mw_dm_group_blocks?')) return new Response('[]', { status: 200 });
+    throw new Error(`Unexpected legacy group detail request: ${url}`);
+  };
+  try {
+    const response = await runApi('milkyway-groups', new Request(`https://www.masiyatunda.com/api/milkyway-groups?action=group&id=${id}`, {
+      headers: { authorization: 'Bearer test-token' },
+    }));
+    assert.equal(response.status, 200);
+    const result = await response.json();
+    assert.equal(result.members[0].join_status, 'active');
+    assert.equal(memberQueries.length, 3);
+    assert.match(memberQueries[0], /join_status/);
+    assert.match(memberQueries[1], /invited_by/);
+    assert.doesNotMatch(memberQueries[2], /join_status|invited_by/);
   } finally { globalThis.fetch = originalFetch; }
 });
 
@@ -1149,6 +1241,7 @@ test('DM call schema migration repairs call columns and reloads PostgREST schema
 
 test('DM privacy defaults missing profiles safely and call RLS is participant-scoped', () => {
   const migration = readFileSync(new URL('../supabase/migrations/20261219_milkyway_dm_privacy_calls_groups.sql', import.meta.url), 'utf8');
+  const metadataMigration = readFileSync(new URL('../supabase/migrations/20261220_milkyway_dm_privacy_metadata_fallback.sql', import.meta.url), 'utf8');
   assert.match(migration, /coalesce\(\(\s*select to_jsonb\(profile\)->>'allow_messages'[\s\S]*?\), 'everyone'\)/);
   assert.match(migration, /profile\.id = sender[\s\S]*?is_banned/);
   assert.match(migration, /block\.blocker_id = sender[\s\S]*?block\.blocked_id = receiver/);
@@ -1157,6 +1250,22 @@ test('DM privacy defaults missing profiles safely and call RLS is participant-sc
   assert.match(migration, /for select to authenticated\s+using \(caller_id = auth\.uid\(\) or callee_id = auth\.uid\(\)\)/i);
   assert.match(migration, /for update to authenticated\s+using \(caller_id = auth\.uid\(\) or callee_id = auth\.uid\(\)\)/i);
   assert.match(migration, /grant update \(status, answer, ended_at\) on public\.mw_dm_calls to authenticated/i);
+  assert.match(metadataMigration, /raw_user_meta_data #>> '\{mw_preferences,allowMessages\}'/);
+  assert.match(metadataMigration, /to_regprocedure\('public\.mw_get_preferences\(\)'\) is null/);
+  assert.match(metadataMigration, /receiver_rule\.allow_messages = 'everyone'/);
+});
+
+test('message-send authorization errors retain SQLSTATE and verify the current permission before blaming privacy', () => {
+  const network = readFileSync(new URL('../milkyway/app/core/net.js', import.meta.url), 'utf8');
+  const messages = readFileSync(new URL('../milkyway/app/data/messages.js', import.meta.url), 'utf8');
+  const inbox = readFileSync(new URL('../milkyway/app/ui/inbox-view.js', import.meta.url), 'utf8');
+  const translations = readFileSync(new URL('../milkyway/app/core/i18n.js', import.meta.url), 'utf8');
+  assert.match(network, /this\.code = metadata\.code/);
+  assert.match(messages, /client\.auth\.getUser\(\)/);
+  assert.match(messages, /client\.rpc\('mw_dm_contact_allowed'/);
+  assert.match(inbox, /diagnosis === 'privacy' \? t\('cantMessage'\)/);
+  assert.match(translations, /messageSessionChanged:/);
+  assert.match(translations, /messagePermissionIssue:/);
 });
 
 test('DM call start writes the verified session user as caller', async () => {

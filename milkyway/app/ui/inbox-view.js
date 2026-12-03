@@ -5,7 +5,7 @@ import { auth } from '../core/net.js';
 import { inbox } from '../data/chats.js';
 import { profiles } from '../data/profiles.js';
 import { presence } from '../data/presence.js';
-import { loadThread, sendMessage, sendOneViewText, sendDirectMedia, markRead, onMessage, deleteForMe, deleteForEveryone, searchPeople } from '../data/messages.js';
+import { loadThread, sendMessage, sendOneViewText, diagnoseMessageSendFailure, sendDirectMedia, markRead, onMessage, deleteForMe, deleteForEveryone, searchPeople } from '../data/messages.js';
 import { consumeViewOnce } from '../data/chat-media.js';
 import { deleteGroup, discoverGroups, isActiveGroupMember, joinGroup, loadGroups } from '../data/groups.js';
 import { Sheet } from './sheet.js';
@@ -482,7 +482,11 @@ class ChatSheet {
       if (saved?.id) this.messages.set(saved.id, saved);
     } catch (error) {
       temp.pending = false; temp.failed = true;
-      toast(error?.status === 403 || /row-level security/i.test(String(error?.message || '')) ? t('cantMessage') : t('messageFailed'));
+      const diagnosis = await diagnoseMessageSendFailure(error, peer, temp.sender_id);
+      console.error('[chat] message send failed', { status: error?.status, code: error?.code }, error);
+      toast(diagnosis === 'privacy' ? t('cantMessage')
+        : diagnosis === 'session-changed' ? t('messageSessionChanged')
+          : diagnosis ? t('messagePermissionIssue') : t('messageFailed'));
     }
     if (this.peer?.id === peer) this.#render();
   }

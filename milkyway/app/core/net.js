@@ -365,7 +365,13 @@ async function supabaseFetch(input, init = {}) {
 }
 
 export class HttpError extends Error {
-  constructor(status, message) { super(message); this.status = status; }
+  constructor(status, message, metadata = {}) {
+    super(message);
+    this.status = status;
+    this.code = metadata.code || '';
+    this.details = metadata.details || '';
+    this.hint = metadata.hint || '';
+  }
 }
 
 async function send(url, { method = 'GET', body, headers = {}, timeout = 10000, authed = true, signal, cache } = {}, retried = false) {
@@ -396,7 +402,7 @@ async function send(url, { method = 'GET', body, headers = {}, timeout = 10000, 
   const data = /json/.test(type) ? await response.json().catch(() => null) : null;
   if (!response.ok) {
     const message = [data?.message || data?.error, data?.details, data?.hint].filter(Boolean).join(' — ');
-    throw new HttpError(response.status, message || `HTTP ${response.status}`);
+    throw new HttpError(response.status, message || `HTTP ${response.status}`, data || {});
   }
   // A static host answering an API route with its HTML page is "unavailable", not success.
   if (data === null && /html/.test(type)) throw new HttpError(502, 'Service returned an invalid response.');

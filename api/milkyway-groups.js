@@ -30,7 +30,7 @@ const groupAdmin = (member, group, userId) => group?.created_by === userId
 async function groupAuthorization(ctx, group) {
   const [groups, members] = await Promise.all([
     ctx.rest(`mw_dm_groups?select=id,created_by&id=${eq(group)}&limit=1`),
-    ctx.rest(`mw_dm_group_members?select=role,join_status&group_id=${eq(group)}&user_id=${eq(ctx.user.id)}&limit=1`),
+    ctx.rest(`mw_dm_group_members?select=role&group_id=${eq(group)}&user_id=${eq(ctx.user.id)}&limit=1`),
   ]);
   return { group: groups?.[0], member: members?.[0] };
 }
@@ -38,12 +38,20 @@ async function groupAuthorization(ctx, group) {
 async function listGroupMemberships(ctx) {
   const filters = `user_id=${eq(ctx.user.id)}&limit=500`;
   const optionalColumns = new Set(['caption', 'avatar_url', 'join_mode', 'created_by']);
+  let includeJoinStatus = true;
   while (true) {
     const groupColumns = ['id', 'name', ...optionalColumns, 'created_at'];
-    const select = `role,join_status,joined_at,mw_dm_groups(${groupColumns.join(',')})`;
+    const memberColumns = ['role', ...(includeJoinStatus ? ['join_status'] : []), 'joined_at'];
+    const select = `${memberColumns.join(',')},mw_dm_groups(${groupColumns.join(',')})`;
     try {
-      return await ctx.rest(`mw_dm_group_members?select=${select}&${filters}`);
+      const rows = await ctx.rest(`mw_dm_group_members?select=${select}&${filters}`);
+      return (rows || []).map(row => ({ ...row, join_status: row.join_status || 'active' }));
     } catch (error) {
+      if (includeJoinStatus && missingGroupColumn(error, 'join_status')) {
+        includeJoinStatus = false;
+        console.warn('[groups] mw_dm_group_members.join_status is unavailable; treating legacy memberships as active');
+        continue;
+      }
       const missing = [...optionalColumns].find(column => missingGroupColumn(error, column));
       if (!missing) throw error;
       optionalColumns.delete(missing);
@@ -63,6 +71,33 @@ async function listCreatedGroups(ctx) {
       if (!missing) throw error;
       optionalColumns.delete(missing);
       console.warn(`[groups] mw_dm_groups.${missing} is unavailable; loading created groups without it`);
+    }
+  }
+}
+
+async function loadGroupMembers(ctx, id) {
+  let includeJoinStatus = true;
+  let includeInvitedBy = true;
+  while (true) {
+    const columns = [
+      'user_id', 'role', ...(includeJoinStatus ? ['join_status'] : []), 'joined_at',
+      ...(includeInvitedBy ? ['invited_by'] : []),
+    ];
+    try {
+      const members = await ctx.rest(`mw_dm_group_members?select=${columns.join(',')}&group_id=${eq(id)}&order=joined_at.asc&limit=500`);
+      return (members || []).map(member => ({ ...member, join_status: member.join_status || 'active' }));
+    } catch (error) {
+      if (includeJoinStatus && missingGroupColumn(error, 'join_status')) {
+        includeJoinStatus = false;
+        console.warn('[groups] mw_dm_group_members.join_status is unavailable; treating legacy memberships as active');
+        continue;
+      }
+      if (includeInvitedBy && missingGroupColumn(error, 'invited_by')) {
+        includeInvitedBy = false;
+        console.warn('[groups] mw_dm_group_members.invited_by is unavailable; loading legacy memberships without it');
+        continue;
+      }
+      throw error;
     }
   }
 }
@@ -136,7 +171,7 @@ export default route({
     const id = groupId(body, query);
     const [groups, members, blocked] = await Promise.all([
       loadGroup(ctx, id),
-      ctx.rest(`mw_dm_group_members?select=user_id,role,join_status,joined_at,invited_by&group_id=${eq(id)}&order=joined_at.asc&limit=500`),
+      loadGroupMembers(ctx, id),
       ctx.rest(`mw_dm_group_blocks?select=user_id,created_at&group_id=${eq(id)}&limit=500`).catch(error => {
         if (error.status === 403) return [];
         throw error;

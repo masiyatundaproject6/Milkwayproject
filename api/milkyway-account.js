@@ -30,6 +30,24 @@ const metaPreferences = user => {
   const saved = user?.user_metadata?.mw_preferences;
   return { ...DEFAULT_PREFERENCES, ...(saved && typeof saved === 'object' ? saved : {}) };
 };
+async function legacyPreferences(ctx) {
+  const preferences = metaPreferences(ctx.user);
+  const savedRule = ctx.user?.user_metadata?.mw_preferences?.allowMessages;
+  if (['everyone', 'followers', 'nobody'].includes(savedRule)) {
+    preferences.allowMessages = savedRule;
+    return preferences;
+  }
+  try {
+    const [profile] = await ctx.rest(`mw_profiles?id=${eq(ctx.user.id)}&select=allow_messages&limit=1`);
+    if (['everyone', 'followers', 'nobody'].includes(profile?.allow_messages)) {
+      preferences.allowMessages = profile.allow_messages;
+    }
+  } catch (error) {
+    if (!isMissingSchema(error)) throw error;
+    console.warn('[account] profile message preference is unavailable; using saved Auth preferences');
+  }
+  return preferences;
+}
 
 // Network country (from the hosting edge) first, then the region the device reports.
 function detectCountry(request) {
@@ -175,9 +193,9 @@ export default route({
     if (method === 'GET') {
       try { return { preferences: await ctx.rpc('mw_get_preferences') }; }
       catch (error) {
-        // Until the Supabase repair SQL creates mw_get_preferences, show the defaults instead of an error popup.
+        // Keep legacy preference screens aligned with the value enforced by message RLS.
         if (!isMissingSchema(error)) throw error;
-        return { preferences: metaPreferences(ctx.user), setupRequired: true };
+        return { preferences: await legacyPreferences(ctx), setupRequired: true };
       }
     }
     needPost(method);

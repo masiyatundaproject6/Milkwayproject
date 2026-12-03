@@ -14,9 +14,10 @@ const groupChannels = new Map();
 
 const request = (action, options = {}, query = '') => api(`${endpoint}?action=${encodeURIComponent(action)}${query}`, options);
 export function isActiveGroupMember(membership, { userId = auth.userId, createdBy = membership?.created_by } = {}) {
+  if (!membership) return false;
   const status = String(membership?.join_status || '').toLowerCase();
   const role = String(membership?.role || '').toLowerCase();
-  return ['active', 'approved'].includes(status)
+  return !status || ['active', 'approved'].includes(status)
     || ['admin', 'owner'].includes(role)
     || Boolean(userId && membership?.created_by === userId)
     || Boolean(createdBy && membership?.user_id === createdBy);
