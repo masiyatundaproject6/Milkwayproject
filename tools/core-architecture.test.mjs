@@ -1511,6 +1511,20 @@ test('profile crop files are uploaded, saved with cache busting, and reflected i
   assert.match(repair, /mw_profile_avatar_insert/);
 });
 
+test('profile edit saves blank bios as strings and preserves unchanged usernames', () => {
+  const profileView = readFileSync(new URL('../milkyway/app/ui/profile-view.js', import.meta.url), 'utf8');
+  const strings = readFileSync(new URL('../milkyway/app/core/i18n.js', import.meta.url), 'utf8');
+  assert.match(profileView, /const normalizedBio = String\(bio\.value \?\? ''\)\.trim\(\)/);
+  assert.match(profileView, /const changes = \{ display_name: name\.value\.trim\(\), bio: normalizedBio \}/);
+  assert.match(profileView, /if \(usernameChanged\) changes\.username = normalizedHandle/);
+  assert.match(profileView, /if \(usernameChanged && !\(await usernameAvailable\(sb, normalizedHandle, auth\.userId\)\)\)/);
+  assert.match(profileView, /error\?\.code \|\| ''\) === '23502'/);
+  assert.match(profileView, /typeof row\.bio === 'string' \? profileText\(row\.bio\)/);
+  assert.match(profileView, /this\.profile = \{ \.\.\.\(this\.profile \|\| \{\}\), \.\.\.updatedProfile \}/);
+  assert.match(strings, /profileRequiredFieldFailed: 'A required profile field/);
+  assert.match(strings, /profileRequiredFieldFailed: 'Sehemu inayohitajika ya wasifu/);
+});
+
 test('media picker detects device file extensions and signatures when MIME types are missing', async () => {
   assert.deepEqual(mediaInfo({ name: 'camera.HEIC', type: '' }), { kind: 'image', type: 'image/heic', extension: 'heic' });
   assert.deepEqual(mediaInfo({ name: 'clip.MOV', type: 'application/octet-stream' }), { kind: 'video', type: 'video/quicktime', extension: 'mov' });

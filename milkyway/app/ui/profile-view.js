@@ -1493,7 +1493,7 @@ export class ProfileView {
         usernameUpdatedAt: profileText(row.username_updated_at) || profileText(this.profile?.usernameUpdatedAt),
         avatar: profileText(row.avatar_url) || profileText(currentCached?.avatar) || profileText(this.profile?.avatar),
         cover: profileText(row.cover_url) || profileText(currentCached?.cover) || profileText(this.profile?.cover) || profileText(cachedCover(id)),
-        bio: profileText(row.bio) || profileText(this.profile?.bio),
+        bio: typeof row.bio === 'string' ? profileText(row.bio) : profileText(this.profile?.bio),
         role: profileText(row.role) || profileText(row.status) || profileText(this.profile?.role),
         is_admin: row.is_admin === true,
         interests: Array.isArray(row.interests) ? row.interests.map(profileText).filter(Boolean)
@@ -2085,18 +2085,20 @@ export class ProfileView {
           if (!publicUrl) throw new Error(t('photoUploadFailed'));
           coverUrl = cacheBustedProfileImage(publicUrl);
         }
-        const changes = { display_name: name.value.trim(), username: normalizedHandle, bio: bio.value.trim() || null };
+        const normalizedBio = String(bio.value ?? '').trim();
+        const changes = { display_name: name.value.trim(), bio: normalizedBio };
+        if (usernameChanged) changes.username = normalizedHandle;
         if (avatarUrl) changes.avatar_url = avatarUrl;
         if (coverUrl) changes.cover_url = coverUrl;
         let coverColumnAvailable = true;
         let saveResult = await sb.from('mw_profiles').update(changes).eq('id', auth.userId)
-          .select('id,display_name,username,avatar_url,cover_url').maybeSingle();
+          .select('id,display_name,username,avatar_url,cover_url,bio').maybeSingle();
         if (saveResult.error && missingProfileColumn(saveResult.error, ['cover_url']) === 'cover_url') {
           coverColumnAvailable = false;
           const compatibleChanges = { ...changes };
           delete compatibleChanges.cover_url;
           saveResult = await sb.from('mw_profiles').update(compatibleChanges).eq('id', auth.userId)
-            .select('id,display_name,username,avatar_url').maybeSingle();
+            .select('id,display_name,username,avatar_url,bio').maybeSingle();
           if (!saveResult.error) cacheCover(auth.userId, coverUrl || profileText(profile.cover));
         }
         const { data: saved, error } = saveResult;
@@ -2121,10 +2123,12 @@ export class ProfileView {
           id: saved.id,
           name: saved.display_name || name.value.trim(),
           username: saved.username || '',
+          bio: normalizedBio,
           avatar: saved.avatar_url || '',
           cover: saved.cover_url || cachedCover(auth.userId),
         };
         profiles.update(updatedProfile);
+        this.profile = { ...(this.profile || {}), ...updatedProfile };
         this.#applyProfileImages(updatedProfile);
         clearInterval(this.usernameCooldownTimer);
         if (previewUrl) URL.revokeObjectURL(previewUrl);
@@ -2154,7 +2158,9 @@ export class ProfileView {
         if (/username.*reserved|reserved.*username/i.test(errorText)) message.textContent = t('usernameReserved');
         else if (/username.*72 hours|change.*72 hours/i.test(errorText)) message.textContent = `${t('usernameCooldownActive')}.`;
         else if (/username.*(duplicate|already exists)|duplicate key/i.test(errorText)) message.textContent = t('usernameTaken');
-        else if ([
+        else if (String(error?.code || '') === '23502' || /not-null constraint|null value in column/i.test(errorText)) {
+          message.textContent = t('profileRequiredFieldFailed');
+        } else if ([
           t('photoUnsupported'),
           t('photoTooLarge'),
           t('photoUploadFailed'),
