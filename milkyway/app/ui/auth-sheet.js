@@ -200,6 +200,33 @@ export class AuthSheet {
         }
       },
     }, t('forgotPassword'));
+    const magicLink = h('button', {
+      class: 'link auth-forgot', type: 'button',
+      onclick: async () => {
+        if (!validate(email)) {
+          showAuthNotice(emailError.textContent, () => email.focus());
+          return;
+        }
+        magicLink.disabled = true;
+        confirmationNotice.hidden = true;
+        message.textContent = t('loading');
+        try {
+          const sb = await supabase();
+          submittedEmail = normalizeAuthEmail(email.value);
+          const { error } = await sb.auth.signInWithOtp({
+            email: submittedEmail,
+            options: { emailRedirectTo: authCallbackRedirectTo(), shouldCreateUser: false },
+          });
+          if (error) throw error;
+          message.textContent = '';
+          emailActionSheet.open({ email: submittedEmail, kind: 'magic' });
+        } catch (error) {
+          showAuthNotice(authError(error), () => magicLink.click());
+        } finally {
+          magicLink.disabled = false;
+        }
+      },
+    }, t('emailSignInLink'));
     const google = h('button', {
       class: 'auth-google',
       type: 'button',
@@ -300,6 +327,7 @@ export class AuthSheet {
       confirmation.required = creating;
       forgotPassword.hidden = creating;
       forgotPassword.disabled = creating;
+      magicLink.disabled = creating;
       password.autocomplete = creating ? 'new-password' : 'current-password';
       password.minLength = creating ? 8 : 0;
       password.placeholder = t(creating ? 'newPasswordPlaceholder' : 'passwordPlaceholder');
@@ -353,6 +381,7 @@ export class AuthSheet {
         signUpMode.disabled = true;
         google.disabled = true;
         forgotPassword.disabled = true;
+        magicLink.disabled = true;
         confirmationNotice.hidden = true;
         submit.dataset.loading = 'true';
         message.textContent = t('loading');
@@ -447,6 +476,7 @@ export class AuthSheet {
           signUpMode.disabled = false;
           google.disabled = false;
           forgotPassword.disabled = mode === 'signup';
+          magicLink.disabled = mode === 'signup';
           delete submit.dataset.loading;
         }
       },
@@ -459,6 +489,7 @@ export class AuthSheet {
     whatsappWrap,
     passwordWrap,
     forgotPassword,
+    magicLink,
     confirmationWrap,
     submit,
     message,

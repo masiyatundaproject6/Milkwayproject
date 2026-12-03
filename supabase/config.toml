@@ -4,9 +4,10 @@ verify_jwt = false
 [functions.google-play-verify]
 verify_jwt = true
 
-# Password reset and email confirmation links use the live domain. OAuth callbacks also allow local web
-# development and the Android app scheme. Apply to the hosted project with `supabase config push`, or mirror
-# these values in Dashboard → Authentication → URL Configuration.
+# Email confirmation, magic-link, password reset and OAuth callbacks return to the app on its
+# canonical domain or supported hosting fallbacks. Android uses its app callback scheme.
+# Apply to the hosted project with `supabase config push`, or mirror these values in
+# Dashboard → Authentication → URL Configuration.
 [auth]
 site_url = "https://www.masiyatunda.com"
 additional_redirect_urls = [
@@ -16,6 +17,8 @@ additional_redirect_urls = [
   "https://masiyatunda.com/**",
   "https://milkyway-project.pages.dev",
   "https://milkyway-project.pages.dev/**",
+  "https://masiyatunda.workers.dev",
+  "https://masiyatunda.workers.dev/**",
   "http://localhost:3000/**",
   "http://127.0.0.1:3000/**",
   "com.masiyatunda.milkyway://auth/callback",

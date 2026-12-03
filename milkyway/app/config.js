@@ -8,8 +8,11 @@
 //   <script>window.MW_CONFIG = { livekit: { url: 'wss://my-project.livekit.cloud' } }</script>
 
 const DEFAULT_SUPABASE_URL = 'https://vdyjrnkhdegvcgjzvvdk.supabase.co';
+const DEFAULT_SUPABASE_ANON_KEY = 'sb_publishable_DwtZHY9NxTo2ZCl8lnG3qg_EZwJGpDI';
 const envSupabaseUrl = import.meta.env?.VITE_SUPABASE_URL;
+const envSupabaseAnonKey = import.meta.env?.VITE_SUPABASE_ANON_KEY;
 const configuredSupabaseUrl = envSupabaseUrl || DEFAULT_SUPABASE_URL;
+const configuredSupabaseAnonKey = envSupabaseAnonKey || DEFAULT_SUPABASE_ANON_KEY;
 
 function normalizeSupabaseUrl(value) {
   let address;
@@ -25,7 +28,7 @@ const defaults = {
   supabase: {
     url: configuredSupabaseUrl,
     // Publishable (anon) key — safe in the browser; row-level security protects the data.
-    anonKey: 'sb_publishable_DwtZHY9NxTo2ZCl8lnG3qg_EZwJGpDI',
+    anonKey: configuredSupabaseAnonKey,
     // UMD bundle, loaded lazily after first paint (never blocks startup).
     sdkUrl: 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2',
   },
@@ -72,6 +75,10 @@ const merge = (base, extra) => {
 
 const resolved = merge(defaults, globalThis.MW_CONFIG);
 resolved.supabase.url = normalizeSupabaseUrl(String(resolved.supabase.url || ''));
+resolved.supabase.anonKey = String(resolved.supabase.anonKey || '').trim();
+if (!resolved.supabase.anonKey) {
+  throw new Error('Supabase anon key is missing; configure VITE_SUPABASE_ANON_KEY or MW_CONFIG.supabase.anonKey.');
+}
 if (!globalThis.MW_CONFIG?.livekit?.directTokenEndpoint) {
   resolved.livekit.directTokenEndpoint = `${resolved.supabase.url}/functions/v1/livekit-token`;
 }

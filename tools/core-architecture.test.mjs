@@ -176,10 +176,16 @@ test('email confirmation stays separate while password recovery opens an in-app 
   const net = readFileSync(new URL('../milkyway/app/core/net.js', import.meta.url), 'utf8');
   const strings = readFileSync(new URL('../milkyway/app/core/i18n.js', import.meta.url), 'utf8');
   const styles = readFileSync(new URL('../milkyway/app/app.css', import.meta.url), 'utf8');
+  const admin = readFileSync(new URL('../admin.html', import.meta.url), 'utf8');
   assert.match(auth, /class: 'auth-message auth-confirmation-notice', type: 'button', hidden: true/);
   assert.match(auth, /confirmationNotice\.addEventListener\('click', \(\) => \{[\s\S]*emailActionSheet\.open/);
   assert.match(auth, /emailActionSheet\.open\(\{ email: submittedEmail, kind: 'confirm' \}\)/);
   assert.match(auth, /resetPasswordForEmail\(submittedEmail,[\s\S]*passwordRecoveryRedirectTo\(\)/);
+  assert.match(auth, /signInWithOtp\(\{[\s\S]*emailRedirectTo: authCallbackRedirectTo\(\), shouldCreateUser: false/);
+  assert.match(auth, /emailActionSheet\.open\(\{ email: submittedEmail, kind: 'magic' \}\)/);
+  assert.match(emailSheet, /magicLinkTitle/);
+  assert.match(settings, /emailRedirectTo: authCallbackRedirectTo\(\)/);
+  assert.match(admin, /milkyway\/\?flow=recovery/);
   assert.match(auth, /passwordRecoverySent/);
   assert.doesNotMatch(auth, /emailActionSheet\.open\(\{ email: submittedEmail, kind: 'reset' \}\)/);
   assert.match(auth, /confirmationNotice\.hidden = false/);
@@ -196,6 +202,8 @@ test('email confirmation stays separate while password recovery opens an in-app 
   assert.match(passwordSheet, /novalidate: true/);
   assert.match(net, /mw:password-recovery/);
   assert.match(net, /flow=recovery/);
+  assert.match(strings, /emailSignInLink: 'Email me a sign-in link'/);
+  assert.match(strings, /emailSignInLink: 'Nitumie kiungo cha kuingia kwa barua pepe'/);
   assert.match(readFileSync(new URL('../milkyway/sw.js', import.meta.url), 'utf8'), /app\/ui\/password-sheet\.js/);
   assert.match(strings, /confirmEmailInstructions: 'We sent a confirmation link/);
   assert.match(strings, /resetEmailInstructions: 'We sent a password reset link/);
@@ -2386,6 +2394,8 @@ test('provider keys are configured in one place', () => {
   for (const key of ['supabase', 'livekit', 'MW_CONFIG']) assert.ok(source.includes(key));
   assert.doesNotMatch(source, /cloudinary|imageCdn/i);
   assert.match(source, /import\.meta\.env\?\.VITE_SUPABASE_URL/);
+  assert.match(source, /import\.meta\.env\?\.VITE_SUPABASE_ANON_KEY/);
+  assert.match(source, /Supabase anon key is missing/);
   assert.match(source, /resolved\.livekit\.directTokenEndpoint/);
   for (const folder of ['core', 'data', 'ui']) {
     for (const file of readdirSync(new URL(`../milkyway/app/${folder}/`, import.meta.url))) {
@@ -2403,9 +2413,11 @@ test('Supabase URL environment is used by browser builds and server handlers', (
   const serviceWorker = readFileSync(new URL('../milkyway/sw.js', import.meta.url), 'utf8');
   const moderation = readFileSync(new URL('../milkyway/moderation.html', import.meta.url), 'utf8');
   assert.match(build, /process\.env\.VITE_SUPABASE_URL/);
+  assert.match(build, /process\.env\.VITE_SUPABASE_ANON_KEY/);
   assert.match(build, /process\.env\.SUPABASE_URL/);
   assert.match(build, /without quotes or brackets/);
   assert.match(build, /window\.MW_CONFIG/);
+  assert.match(build, /anonKey:\$\{anonKey\}/);
   assert.match(adapter, /'VITE_SUPABASE_URL'/);
   assert.match(edge, /Deno\.env\.get\('VITE_SUPABASE_URL'\)/);
   assert.match(appConfig, /normalizeSupabaseUrl/);
@@ -2430,6 +2442,10 @@ test('Cloudflare Pages routes production hosts to the primary custom domain', as
   const fetchAdapter = readFileSync(new URL('../api/_lib/fetch-adapter.js', import.meta.url), 'utf8');
   const supa = readFileSync(new URL('../api/_lib/supa.js', import.meta.url), 'utf8');
   const supabase = readFileSync(new URL('../supabase/config.toml', import.meta.url), 'utf8');
+  const capacitor = JSON.parse(readFileSync(new URL('../capacitor.config.json', import.meta.url), 'utf8'));
+  const androidCapacitor = JSON.parse(readFileSync(new URL('../android/capacitor/app/src/main/assets/capacitor.config.json', import.meta.url), 'utf8'));
+  const appConfig = readFileSync(new URL('../milkyway/app/config.js', import.meta.url), 'utf8');
+  const tokenFunction = readFileSync(new URL('../supabase/functions/_shared/milkyway-token.ts', import.meta.url), 'utf8');
   const homepage = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
   const middleware = await import('../functions/_middleware.js');
   assert.match(wrangler, /^name = "milkyway-project"$/m);
@@ -2441,6 +2457,18 @@ test('Cloudflare Pages routes production hosts to the primary custom domain', as
   assert.match(supa, /makeContext\(user, token, key, request\.env\)/);
   assert.match(supabase, /site_url = "https:\/\/www\.masiyatunda\.com"/);
   assert.match(supabase, /"https:\/\/milkyway-project\.pages\.dev\/\*\*"/);
+  assert.match(supabase, /"https:\/\/masiyatunda\.workers\.dev\/\*\*"/);
+  assert.equal(capacitor.server.url, 'https://www.masiyatunda.com/milkyway/');
+  assert.deepEqual(androidCapacitor.server.allowNavigation, capacitor.server.allowNavigation);
+  for (const host of ['milkyway-project.pages.dev', 'masiyatunda.workers.dev']) {
+    assert.ok(capacitor.server.allowNavigation.includes(host));
+    assert.ok(supabase.includes(`"https://${host}/**"`));
+  }
+  assert.doesNotMatch(JSON.stringify(capacitor), /onrender\.com/);
+  assert.match(tokenFunction, /origin === 'https:\/\/masiyatunda\.workers\.dev'/);
+  assert.doesNotMatch(tokenFunction, /onrender\.com/);
+  assert.match(appConfig, /Supabase anon key is missing/);
+  assert.match(appConfig, /VITE_SUPABASE_ANON_KEY/);
   assert.match(homepage, /rel="canonical" href="https:\/\/www\.masiyatunda\.com\/"/);
 
   for (const host of ['masiyatunda.com', 'milkyway-project.pages.dev']) {

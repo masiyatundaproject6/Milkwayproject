@@ -43,12 +43,15 @@ export class EmailActionSheet {
   open({ email, kind = 'confirm' } = {}) {
     const reset = kind === 'reset';
     const change = kind === 'change';
-    const titleKey = reset ? 'resetEmailTitle' : change ? 'emailChangeTitle' : 'confirmEmailTitle';
+    const magic = kind === 'magic';
+    const titleKey = reset ? 'resetEmailTitle' : change ? 'emailChangeTitle'
+      : magic ? 'magicLinkTitle' : 'confirmEmailTitle';
     this.sheet.title = t(titleKey);
     this.copy.textContent = t(reset ? 'resetEmailInstructions'
-      : change ? 'emailChangeInstructions' : 'confirmEmailInstructions');
+      : change ? 'emailChangeInstructions' : magic ? 'magicLinkInstructions' : 'confirmEmailInstructions');
     this.address.textContent = String(email || '').trim();
-    this.fallback.textContent = t(change ? 'emailChangeFallback' : 'confirmEmailFallback');
+    this.fallback.textContent = t(change ? 'emailChangeFallback'
+      : magic ? 'magicLinkFallback' : 'confirmEmailFallback');
     this.openButton.href = inboxUrl(this.address.textContent, t(titleKey));
     if (/^https:\/\//i.test(this.openButton.href)) {
       this.openButton.target = '_blank';

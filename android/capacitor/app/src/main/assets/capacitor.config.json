@@ -9,7 +9,8 @@
 			"masiyatunda.com",
 			"www.masiyatunda.com",
 			"*.masiyatunda.com",
-			"*.onrender.com",
+			"milkyway-project.pages.dev",
+			"masiyatunda.workers.dev",
 			"*.supabase.co",
 			"*.livekit.cloud"
 		]

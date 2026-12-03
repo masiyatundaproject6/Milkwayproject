@@ -6,7 +6,7 @@ const authorizationUrl = 'https://www.masiyatunda.com/api/milkyway-media-authori
 export async function milkywayToken(request: Request) {
   const projectUrl = (Deno.env.get('SUPABASE_URL') || Deno.env.get('VITE_SUPABASE_URL') || 'https://vdyjrnkhdegvcgjzvvdk.supabase.co').replace(/\/+$/, '');
   const origin = request.headers.get('Origin');
-  const allowedOrigin = !origin || /^https:\/\/(www\.)?masiyatunda\.com$/.test(origin) || origin === 'https://milkyway-project.pages.dev' || /^https:\/\/[a-z0-9-]+\.onrender\.com$/.test(origin) || /^http:\/\/(localhost|127\.0\.0\.1):(8889|3000|10000)$/.test(origin);
+  const allowedOrigin = !origin || /^https:\/\/(www\.)?masiyatunda\.com$/.test(origin) || origin === 'https://milkyway-project.pages.dev' || origin === 'https://masiyatunda.workers.dev' || /^http:\/\/(localhost|127\.0\.0\.1):(8889|3000|10000)$/.test(origin);
   const headers = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', Vary: 'Origin', ...(origin && allowedOrigin ? { 'Access-Control-Allow-Origin': origin } : {}), 'Access-Control-Allow-Headers': 'authorization, apikey, content-type, x-client-info', 'Access-Control-Allow-Methods': 'POST, GET, OPTIONS' };
   const json = (body: Record<string, unknown>, status = 200) => new Response(JSON.stringify({ contractVersion: 2, ...body }), { status, headers });
   if (!allowedOrigin) return json({ error: 'Origin not allowed.' }, 403);

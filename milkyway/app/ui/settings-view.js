@@ -2,7 +2,7 @@
 // Everything is saved as the signed-in user: Supabase Auth for email and password, the site API for the rest.
 import { config } from '../config.js';
 import { t, lang, languages, setLanguage } from '../core/i18n.js';
-import { api, auth, supabase } from '../core/net.js';
+import { api, auth, authCallbackRedirectTo, supabase } from '../core/net.js';
 import { bus } from '../core/events.js';
 import { getNotificationTone, NOTIFICATION_TONES, playMessageAlert, setNotificationTone } from '../core/notification-sound.js';
 import { openFilePicker } from '../core/media-files.js';
@@ -482,7 +482,7 @@ export class NovaMenu {
       submit.disabled = true; note.textContent = t('loading');
       try {
         const sb = await supabase();
-        const { error } = await sb.auth.updateUser({ email }, { emailRedirectTo: `${location.origin}/milkyway/` });
+        const { error } = await sb.auth.updateUser({ email }, { emailRedirectTo: authCallbackRedirectTo() });
         if (error) throw error;
         note.textContent = t('emailSent');
         this.emailActionSheet.open({ email, kind: 'change' });

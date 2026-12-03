@@ -9,6 +9,7 @@ const out = join(root, 'dist');
 const blocked = /\.(sql|bak|md|txt|map|gradle|java|ts)$/i;
 const maxBytes = 25 * 1024 * 1024; // Cloudflare Pages per-file limit
 const configuredSupabaseUrl = process.env.VITE_SUPABASE_URL?.trim() || process.env.SUPABASE_URL?.trim() || '';
+const configuredSupabaseAnonKey = process.env.VITE_SUPABASE_ANON_KEY?.trim() || '';
 let buildSupabaseUrl = '';
 const buildId = String(process.env.CF_PAGES_COMMIT_SHA || process.env.BUILD_VERSION || Date.now().toString(36))
   .trim().replace(/[^a-zA-Z0-9._-]/g, '').slice(0, 80);
@@ -54,9 +55,14 @@ writeFileSync(workerPath, versionedWorker);
   const appIndex = join(out, 'milkyway', 'index.html');
   const html = readFileSync(appIndex, 'utf8');
   const config = JSON.stringify(buildSupabaseUrl).replace(/</g, '\\u003c');
+  const anonKey = JSON.stringify(configuredSupabaseAnonKey).replace(/</g, '\\u003c');
   const deployment = JSON.stringify(buildId).replace(/</g, '\\u003c');
-  const supabaseConfig = buildSupabaseUrl
-    ? `supabase:{...((window.MW_CONFIG||{}).supabase||{}),url:${config}},`
+  const supabaseOverrides = [
+    ...(buildSupabaseUrl ? [`url:${config}`] : []),
+    ...(configuredSupabaseAnonKey ? [`anonKey:${anonKey}`] : []),
+  ];
+  const supabaseConfig = supabaseOverrides.length
+    ? `supabase:{...((window.MW_CONFIG||{}).supabase||{}),${supabaseOverrides.join(',')}},`
     : '';
   const injection = `<script>window.MW_CONFIG={...(window.MW_CONFIG||{}),deploymentId:${deployment},${supabaseConfig}};</script>\n`;
   writeFileSync(appIndex, html.replace('<!-- Optional provider overrides', `${injection}<!-- Optional provider overrides`));
