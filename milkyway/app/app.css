@@ -732,6 +732,12 @@ html[data-low-end] .create-orb, html[data-low-end] .gift-card, html[data-low-end
   touch-action: none; user-select: none; -webkit-user-select: none;
 }
 .profile-crop-frame[data-mode="cover"] { width: min(100%, 520px); aspect-ratio: 2.2; }
+.profile-crop-frame::after {
+  position: absolute; inset: 0; content: ""; pointer-events: none;
+  background:
+    linear-gradient(to right, transparent 33.1%, rgba(255,255,255,.32) 33.3%, transparent 33.5%, transparent 66.5%, rgba(255,255,255,.32) 66.7%, transparent 66.9%),
+    linear-gradient(to bottom, transparent 33.1%, rgba(255,255,255,.32) 33.3%, transparent 33.5%, transparent 66.5%, rgba(255,255,255,.32) 66.7%, transparent 66.9%);
+}
 .profile-crop-image {
   position: absolute; top: 50%; left: 50%; max-width: none; max-height: none;
   transform: translate(calc(-50% + var(--crop-x, 0px)), calc(-50% + var(--crop-y, 0px))) scale(var(--crop-zoom, 1));

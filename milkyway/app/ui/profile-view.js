@@ -13,6 +13,7 @@ import { actions, feed } from '../data/feed.js';
 import { Sheet } from './sheet.js';
 import { h, icon, avatar, count, toast } from './dom.js';
 import { PostViewer, postKind } from './post-viewer.js';
+import { calculateCropSourceRect } from './profile-crop-math.js';
 import { presence } from '../data/presence.js';
 import { openShare } from './share-sheet.js';
 import { USERNAME_COOLDOWN_MS, usernameAvailable, usernameValidationMessage } from '../data/usernames.js';
@@ -306,10 +307,16 @@ class ProfileCropSheet {
       const { width, height } = this.#frameSize();
       const scale = this.#scale();
       if (!width || !height || !scale) throw new Error(t('photoCropFailed'));
-      const sourceX = Math.max(0, Math.min(this.image.naturalWidth, this.image.naturalWidth / 2 - this.panX / scale));
-      const sourceY = Math.max(0, Math.min(this.image.naturalHeight, this.image.naturalHeight / 2 - this.panY / scale));
-      const sourceWidth = Math.min(this.image.naturalWidth - sourceX, width / scale);
-      const sourceHeight = Math.min(this.image.naturalHeight - sourceY, height / scale);
+      const source = calculateCropSourceRect({
+        naturalWidth: this.image.naturalWidth,
+        naturalHeight: this.image.naturalHeight,
+        frameWidth: width,
+        frameHeight: height,
+        scale,
+        panX: this.panX,
+        panY: this.panY,
+      });
+      if (!source) throw new Error(t('photoCropFailed'));
       const outputWidth = this.mode === 'cover' ? 1600 : 1024;
       const outputHeight = Math.round(outputWidth * height / width);
       const canvas = document.createElement('canvas');
@@ -317,7 +324,7 @@ class ProfileCropSheet {
       canvas.height = outputHeight;
       const context = canvas.getContext('2d');
       if (!context) throw new Error(t('photoCropFailed'));
-      context.drawImage(this.image, sourceX, sourceY, sourceWidth, sourceHeight, 0, 0, outputWidth, outputHeight);
+      context.drawImage(this.image, source.x, source.y, source.width, source.height, 0, 0, outputWidth, outputHeight);
       const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.92));
       if (!blob) throw new Error(t('photoCropFailed'));
       const file = new File([blob], `${this.mode}-photo.jpg`, { type: 'image/jpeg', lastModified: Date.now() });

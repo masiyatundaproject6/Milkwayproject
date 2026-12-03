@@ -14,6 +14,7 @@ import { assertRoomAccess } from '../milkyway/app/core/livekit-access.js';
 import { identifyMediaFile, mediaInfo, openFilePicker } from '../milkyway/app/core/media-files.js';
 import { checkDeployment } from '../milkyway/app/core/update-check.js';
 import { loadPublicPosts, portfolioMediaUrl, publicPostMatchesProfile } from '../milkyway/app/data/public-posts.js';
+import { calculateCropSourceRect } from '../milkyway/app/ui/profile-crop-math.js';
 
 const A = '11111111-1111-4111-8111-111111111111'; // public author
 const B = '22222222-2222-4222-8222-222222222222'; // private author
@@ -76,7 +77,7 @@ test('sign-in keeps stored sessions, bypasses cached Supabase responses, and dis
   assert.match(cache, /request\.headers\.has\('apikey'\)/);
   assert.match(cache, /const supabaseServiceRequest = address\.hostname\.endsWith\('\.supabase\.co'\)/);
   assert.match(cache, /SUPABASE_SDK\.test\(address\.pathname\)\) event\.respondWith\(freshAsset\(event, cdn\)\)/);
-  assert.match(worker, /milkyway-v256-video-profile-upload/);
+  assert.match(worker, /milkyway-v257-profile-crop-mapping/);
   assert.match(worker, /fetch\(event\.request, \{ cache: 'no-cache' \}\)/);
 });
 
@@ -98,7 +99,7 @@ test('device tiers and responsive shells cover phone, tablet, and desktop layout
   assert.match(styles, /html\[data-device="tablet"\] \.sheet-layer \.sheet:not\(\.profile-sheet-fullscreen\)/);
   assert.match(styles, /html\[data-device="desktop"\] \.bottombar/);
   assert.match(styles, /html\[data-device="desktop"\] \.call-local/);
-  assert.match(worker, /milkyway-v256-video-profile-upload/);
+  assert.match(worker, /milkyway-v257-profile-crop-mapping/);
   assert.match(worker, /app\/app\.css\?v=38/);
 });
 
@@ -1090,7 +1091,7 @@ test('Orbit feed subscribes to global post changes and Supabase publishes mw_pos
   assert.match(cache, /fetch\(request, \{ cache: 'no-cache' \}\)[\s\S]*try \{\s*return await refresh\(\);\s*\} catch \{\s*return saved \|\|/);
   assert.doesNotMatch(worker, /savedVideo|VIDEO_CACHES|mw-reconnect|caches\.open\('mw-media-v1'\)/);
   assert.match(worker, /directMedia:\s*true/);
-  assert.match(worker, /milkyway-v256-video-profile-upload/);
+  assert.match(worker, /milkyway-v257-profile-crop-mapping/);
 });
 
 test('DM call schema migration repairs call columns and reloads PostgREST schema', () => {
@@ -1230,6 +1231,47 @@ test('Nova profile toolbar opens Suggested Friends and Notifications with profil
   assert.match(main, /openProfile\(\{ id: sharedProfileId \}\)/);
 });
 
+test('profile crop maps the selected frame into valid source pixels', () => {
+  const closeTo = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-8);
+  const avatar = calculateCropSourceRect({
+    naturalWidth: 1000, naturalHeight: 1000, frameWidth: 400, frameHeight: 400, scale: 0.4,
+  });
+  assert.ok(avatar);
+  closeTo(avatar.x, 0);
+  closeTo(avatar.y, 0);
+  closeTo(avatar.width, 1000);
+  closeTo(avatar.height, 1000);
+
+  const zoomed = calculateCropSourceRect({
+    naturalWidth: 1000, naturalHeight: 1000, frameWidth: 400, frameHeight: 400,
+    scale: 0.8, panX: 100, panY: -80,
+  });
+  assert.ok(zoomed);
+  closeTo(zoomed.x, 125);
+  closeTo(zoomed.y, 350);
+  closeTo(zoomed.width, 500);
+  closeTo(zoomed.height, 500);
+
+  const cover = calculateCropSourceRect({
+    naturalWidth: 1600, naturalHeight: 1200, frameWidth: 520, frameHeight: 236, scale: 0.325,
+  });
+  assert.ok(cover);
+  closeTo(cover.x, 0);
+  closeTo(cover.y, (1200 - cover.height) / 2);
+  closeTo(cover.width / cover.height, 520 / 236);
+
+  const edge = calculateCropSourceRect({
+    naturalWidth: 1000, naturalHeight: 1000, frameWidth: 400, frameHeight: 400,
+    scale: 0.8, panX: 10000,
+  });
+  assert.equal(edge?.x, 0);
+});
+
+test('profile crop math is precached for offline profile editing', () => {
+  const worker = readFileSync(new URL('../milkyway/sw.js', import.meta.url), 'utf8');
+  assert.match(worker, /app\/ui\/profile-crop-math\.js/);
+});
+
 test('profile crop files are uploaded, saved with cache busting, and reflected in profile state', () => {
   const profileView = readFileSync(new URL('../milkyway/app/ui/profile-view.js', import.meta.url), 'utf8');
   const profileData = readFileSync(new URL('../milkyway/app/data/profiles.js', import.meta.url), 'utf8');
@@ -1242,6 +1284,8 @@ test('profile crop files are uploaded, saved with cache busting, and reflected i
   assert.match(profileView, /storage\.from\('portfolio'\)\.upload\(uploadedPath, selectedPhoto/);
   assert.match(profileView, /this\.cropper\.open\(optimized\.full, 'avatar'\)/);
   assert.match(profileView, /this\.cropper\.open\(optimized\.full, 'cover'\)/);
+  assert.match(profileView, /calculateCropSourceRect\(\{/);
+  assert.match(profileView, /context\.drawImage\(this\.image, source\.x, source\.y, source\.width, source\.height/);
   assert.match(profileView, /const file = new File\(\[blob\], `\$\{this\.mode\}-photo\.jpg`/);
   assert.match(profileView, /#saveQuickImage\(framed, mode\)/);
   assert.match(profileView, /upload\(uploadedPath, croppedFile/);
