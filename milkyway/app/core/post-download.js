@@ -1,24 +1,40 @@
+import { t } from './i18n.js';
+
 const BRAND_MARK_SRC = new URL('../../brand/milkyway-watermark-galaxy.webp', import.meta.url).href;
 
 const VIDEO_WATERMARK_MAX_BYTES = 60 * 1024 * 1024;
 const VIDEO_WATERMARK_MAX_SECONDS = 180;
 const VIDEO_MIME_TYPES = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
+const MIME_EXTENSIONS = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+  'image/gif': 'gif',
+  'image/avif': 'avif',
+  'video/mp4': 'mp4',
+  'video/webm': 'webm',
+  'video/quicktime': 'mov',
+  'video/x-m4v': 'm4v',
+  'video/ogg': 'ogv',
+};
+const EXTENSION_MIMES = {
+  jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', avif: 'image/avif',
+  mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', m4v: 'video/x-m4v', ogv: 'video/ogg',
+};
 
 function extensionFor(url, blob, kind) {
-  if (kind === 'video') {
-    if (/^video\/webm/i.test(blob?.type || '')) return 'webm';
-    if (/^video\/mp4/i.test(blob?.type || '')) return 'mp4';
-    try { if (/\.webm$/i.test(new URL(url).pathname)) return 'webm'; } catch {}
-    return 'mp4';
-  }
-  const mime = String(blob?.type || '').toLowerCase();
-  if (mime === 'image/png') return 'png';
-  if (mime === 'image/webp') return 'webp';
-  try {
-    const extension = /\.([a-z0-9]+)$/i.exec(new URL(url).pathname)?.[1]?.toLowerCase();
-    if (['png', 'webp'].includes(extension)) return extension;
-  } catch {}
-  return 'jpg';
+  const expectedType = kind === 'video' ? 'video/' : 'image/';
+  const blobMime = String(blob?.type || '').toLowerCase().split(';', 1)[0];
+  if (blobMime.startsWith(expectedType) && MIME_EXTENSIONS[blobMime]) return MIME_EXTENSIONS[blobMime];
+  let urlExtension = '';
+  try { urlExtension = /\.([a-z0-9]+)$/i.exec(new URL(url).pathname)?.[1]?.toLowerCase() || ''; } catch {}
+  if (EXTENSION_MIMES[urlExtension]?.startsWith(expectedType)) return urlExtension;
+  return kind === 'video' ? 'mp4' : 'jpg';
+}
+
+function mimeTypeForUrl(url, kind) {
+  const extension = extensionFor(url, null, kind);
+  return EXTENSION_MIMES[extension] || (kind === 'video' ? 'video/mp4' : 'image/jpeg');
 }
 
 function mediaFilename(url, blob, kind, postId) {
@@ -37,9 +53,11 @@ function saveBlob(blob, filename) {
   setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
 }
 
-function openOriginal(url, filename) {
+function triggerDirectDownload(url, filename) {
+  const address = new URL(url, location.href);
+  address.searchParams.set('download', filename);
   const link = document.createElement('a');
-  link.href = url;
+  link.href = address.href;
   link.download = filename;
   link.target = '_blank';
   link.rel = 'noopener noreferrer';
@@ -48,9 +66,59 @@ function openOriginal(url, filename) {
   link.remove();
 }
 
+function androidDownloadBridge() {
+  const capacitor = globalThis.Capacitor;
+  if (!capacitor?.isNativePlatform?.() || capacitor.getPlatform?.() !== 'android') return null;
+  return capacitor.Plugins?.MilkyWayNative || capacitor.registerPlugin?.('MilkyWayNative') || null;
+}
+
+async function downloadOnAndroid(plugin, { url, postId, kind, onProgress }) {
+  const filename = mediaFilename(url, null, kind, postId);
+  let queued;
+  try {
+    queued = await plugin.enqueueMediaDownload({
+      url,
+      filename,
+      mimeType: mimeTypeForUrl(url, kind),
+    });
+  } catch (error) {
+    if (/storage permission/i.test(String(error?.message || error || ''))) {
+      throw Object.assign(new Error(t('downloadPermissionDenied')), { code: 'DOWNLOAD_PERMISSION_DENIED' });
+    }
+    throw error;
+  }
+  const downloadId = String(queued?.downloadId || '');
+  if (!/^\d+$/.test(downloadId) || typeof plugin.getMediaDownloadStatus !== 'function') {
+    throw new Error(t('downloadFailed'));
+  }
+
+  while (true) {
+    const snapshot = await plugin.getMediaDownloadStatus({ downloadId });
+    const status = snapshot?.status;
+    const bytesDownloaded = Math.max(0, Number(snapshot?.bytesDownloaded) || 0);
+    const totalBytes = Number(snapshot?.totalBytes) || 0;
+    const percent = totalBytes > 0
+      ? Math.min(99, Math.max(0, Math.floor(bytesDownloaded / totalBytes * 100)))
+      : null;
+    if (status === 'completed') {
+      onProgress?.({ phase: 'download', percent: 100 });
+      return { native: true, watermarked: false };
+    }
+    if (status === 'failed') {
+      throw new Error(`Android media download failed (${Number(snapshot?.reason) || 0}).`);
+    }
+    if (!['pending', 'running', 'paused'].includes(status)) throw new Error(t('downloadFailed'));
+    onProgress?.({ phase: 'download', percent });
+    await new Promise(resolve => setTimeout(resolve, 750));
+  }
+}
+
 async function fetchMedia(url, onProgress) {
   const response = await fetch(url);
-  if (!response.ok || response.type === 'opaque') throw new Error(`Media request failed (${response.status || 'CORS'}).`);
+  if (!response.ok) {
+    throw Object.assign(new Error(`Media request failed (${response.status}).`), { mediaHttpStatus: response.status });
+  }
+  if (response.type === 'opaque') throw new Error('The media response is not readable by this browser.');
   const total = Number(response.headers.get('content-length')) || 0;
   let loaded = 0;
   let estimate = 0;
@@ -264,6 +332,13 @@ export async function downloadPostMedia({ url, postId, kind, onProgress } = {}) 
   try { address = new URL(url, location.href); } catch { throw new Error('The post media URL is invalid.'); }
   if (!['http:', 'https:'].includes(address.protocol)) throw new Error('The post media URL is invalid.');
 
+  const nativePlugin = androidDownloadBridge();
+  if (nativePlugin) {
+    if (typeof nativePlugin.enqueueMediaDownload !== 'function'
+      || typeof nativePlugin.getMediaDownloadStatus !== 'function') throw new Error(t('downloadFailed'));
+    return downloadOnAndroid(nativePlugin, { url: address.href, postId, kind, onProgress });
+  }
+
   const AudioContext = window.AudioContext || window.webkitAudioContext;
   let audioContext = null;
   let audioReady = Promise.resolve();
@@ -282,9 +357,10 @@ export async function downloadPostMedia({ url, postId, kind, onProgress } = {}) 
     try {
       source = await fetchMedia(address.href, onProgress);
     } catch (error) {
-      console.warn('[download] media fetch unavailable; opening the original file', error);
-      openOriginal(address.href, mediaFilename(address.href, null, kind, postId));
-      return { opened: true, watermarked: false };
+      if (error?.mediaHttpStatus) throw error;
+      console.warn('[download] media fetch unavailable; requesting a direct attachment download', error);
+      triggerDirectDownload(address.href, mediaFilename(address.href, null, kind, postId));
+      return { direct: true, watermarked: false };
     }
 
     let output = source;
@@ -308,7 +384,7 @@ export async function downloadPostMedia({ url, postId, kind, onProgress } = {}) 
     output ||= source;
     const filename = mediaFilename(address.href, output, kind, postId);
     saveBlob(output, filename);
-    return { opened: false, watermarked };
+    return { native: false, direct: false, watermarked };
   } finally {
     if (audioContext && audioContext.state !== 'closed') {
       await audioContext.close().catch(error => console.warn('[download] audio cleanup failed', error));

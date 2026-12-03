@@ -77,7 +77,7 @@ test('sign-in keeps stored sessions, bypasses cached Supabase responses, and dis
   assert.match(cache, /request\.headers\.has\('apikey'\)/);
   assert.match(cache, /const supabaseServiceRequest = address\.hostname\.endsWith\('\.supabase\.co'\)/);
   assert.match(cache, /SUPABASE_SDK\.test\(address\.pathname\)\) event\.respondWith\(freshAsset\(event, cdn\)\)/);
-  assert.match(worker, /milkyway-v257-profile-crop-mapping/);
+  assert.match(worker, /milkyway-v258-media-downloads/);
   assert.match(worker, /fetch\(event\.request, \{ cache: 'no-cache' \}\)/);
 });
 
@@ -99,7 +99,7 @@ test('device tiers and responsive shells cover phone, tablet, and desktop layout
   assert.match(styles, /html\[data-device="tablet"\] \.sheet-layer \.sheet:not\(\.profile-sheet-fullscreen\)/);
   assert.match(styles, /html\[data-device="desktop"\] \.bottombar/);
   assert.match(styles, /html\[data-device="desktop"\] \.call-local/);
-  assert.match(worker, /milkyway-v257-profile-crop-mapping/);
+  assert.match(worker, /milkyway-v258-media-downloads/);
   assert.match(worker, /app\/app\.css\?v=38/);
 });
 
@@ -136,6 +136,21 @@ test('Android Google OAuth uses an in-app Custom Tab and returns through the dee
   assert.equal(activity, nativeActivity);
   assert.match(authConfig, /com\.masiyatunda\.milkyway:\/\/auth\/callback/);
   assert.doesNotMatch(activity, /localStorage|clearCache|clearHistory/);
+});
+
+test('Android media downloads save to public Downloads and expose completion progress', () => {
+  const manifest = readFileSync(new URL('../android/capacitor/app/src/main/AndroidManifest.xml', import.meta.url), 'utf8');
+  const plugin = readFileSync(new URL('../android/capacitor/app/src/main/java/com/masiyatunda/milkyway/MilkyWayNativePlugin.java', import.meta.url), 'utf8');
+  const nativePlugin = readFileSync(new URL('../android/native-src/com/masiyatunda/milkyway/MilkyWayNativePlugin.java', import.meta.url), 'utf8');
+  const prepare = readFileSync(new URL('../tools/prepare-capacitor-android.mjs', import.meta.url), 'utf8');
+  assert.match(plugin, /enqueueMediaDownload/);
+  assert.match(plugin, /DownloadManager\.Request\.VISIBILITY_VISIBLE_NOTIFY_COMPLETED/);
+  assert.match(plugin, /setDestinationInExternalPublicDir\(Environment\.DIRECTORY_DOWNLOADS, filename\)/);
+  assert.match(plugin, /getMediaDownloadStatus/);
+  assert.match(plugin, /allowScanningByMediaScanner/);
+  assert.match(manifest, /android\.permission\.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28"/);
+  assert.match(prepare, /WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28"/);
+  assert.equal(plugin, nativePlugin);
 });
 
 test('all Supabase browser clients use the same persistent auth storage settings', () => {
@@ -1091,7 +1106,7 @@ test('Orbit feed subscribes to global post changes and Supabase publishes mw_pos
   assert.match(cache, /fetch\(request, \{ cache: 'no-cache' \}\)[\s\S]*try \{\s*return await refresh\(\);\s*\} catch \{\s*return saved \|\|/);
   assert.doesNotMatch(worker, /savedVideo|VIDEO_CACHES|mw-reconnect|caches\.open\('mw-media-v1'\)/);
   assert.match(worker, /directMedia:\s*true/);
-  assert.match(worker, /milkyway-v257-profile-crop-mapping/);
+  assert.match(worker, /milkyway-v258-media-downloads/);
 });
 
 test('DM call schema migration repairs call columns and reloads PostgREST schema', () => {
@@ -1987,11 +2002,12 @@ test('feed likes and saves require sign-in, send authenticated writes, and prese
   assert.match(saves, /String\(error\?\.message \|\| 'Saved posts are unavailable right now\.'/);
 });
 
-test('Orbit post downloads report progress and watermark media with a browser-safe fallback', () => {
+test('Orbit post downloads report progress and use browser or native persistent-save flows', () => {
   const feedView = readFileSync(new URL('../milkyway/app/ui/feed-view.js', import.meta.url), 'utf8');
   const downloader = readFileSync(new URL('../milkyway/app/core/post-download.js', import.meta.url), 'utf8');
   const styles = readFileSync(new URL('../milkyway/app/app.css', import.meta.url), 'utf8');
   const translations = readFileSync(new URL('../milkyway/app/core/i18n.js', import.meta.url), 'utf8');
+  const worker = readFileSync(new URL('../milkyway/sw.js', import.meta.url), 'utf8');
   assert.match(feedView, /const download = rail\('download', downloadIcon, t\('downloadPost'\)\)/);
   assert.match(feedView, /download\.dataset\.noSwipe = 'true'/);
   assert.match(feedView, /r\.download\.hidden = Boolean\(post\.kind\) \|\| type === 'text'/);
@@ -2004,11 +2020,20 @@ test('Orbit post downloads report progress and watermark media with a browser-sa
   assert.match(downloader, /canvas\.captureStream\(30\)/);
   assert.match(downloader, /new Recorder\(stream/);
   assert.match(downloader, /VIDEO_WATERMARK_MAX_SECONDS = 180/);
-  assert.match(downloader, /openOriginal\(address\.href/);
+  assert.match(downloader, /triggerDirectDownload\(address\.href/);
+  assert.match(downloader, /searchParams\.set\('download', filename\)/);
+  assert.match(downloader, /enqueueMediaDownload/);
+  assert.match(downloader, /getMediaDownloadStatus/);
+  assert.match(downloader, /if \(error\?\.mediaHttpStatus\) throw error/);
+  assert.match(feedView, /DOWNLOAD_PERMISSION_DENIED/);
   assert.match(downloader, /output \|\|= source/);
   assert.match(styles, /\.rail-btn\.rail-download\.downloading/);
   assert.match(translations, /downloadWatermarked:/);
   assert.match(translations, /downloadOriginalFallback:/);
+  assert.match(translations, /downloadAndroidSaved:/);
+  assert.match(translations, /downloadStarted:/);
+  assert.match(translations, /downloadPermissionDenied:/);
+  assert.match(worker, /app\/core\/post-download\.js/);
 });
 
 test('LIVE token keeps viewers subscribed until the server records host approval', async () => {

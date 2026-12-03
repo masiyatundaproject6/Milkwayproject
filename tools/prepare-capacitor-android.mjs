@@ -120,5 +120,10 @@ const neededPermissions = [
 ];
 const missingPermissions = neededPermissions.filter(name => !manifest.includes(`android:name="${name}"`));
 if (missingPermissions.length) {
-  writeFileSync(manifestPath, manifest.replace('</manifest>', `${missingPermissions.map(name => `    <uses-permission android:name="${name}" />\n`).join('')}</manifest>`));
+  manifest = manifest.replace('</manifest>', `${missingPermissions.map(name => `    <uses-permission android:name="${name}" />\n`).join('')}</manifest>`);
+  writeFileSync(manifestPath, manifest);
+}
+if (!manifest.includes('android:name="android.permission.WRITE_EXTERNAL_STORAGE"')) {
+  manifest = manifest.replace('</manifest>', '    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />\n</manifest>');
+  writeFileSync(manifestPath, manifest);
 }

@@ -253,19 +253,24 @@ export class FeedView {
     const label = button.querySelector('b');
     const iconNode = button.querySelector('.rail-icon');
     const downloading = state?.status === 'downloading';
-    const saved = state?.status === 'saved' || state?.status === 'opened';
+    const saved = state?.status === 'saved' || state?.status === 'started' || state?.status === 'opened';
     button.disabled = Boolean(downloading);
     button.classList.toggle('downloading', Boolean(downloading));
     button.classList.toggle('downloaded', Boolean(saved));
     if (downloading) {
-      label.textContent = `${state.percent}%`;
       const description = state.phase === 'watermark' ? t('applyingWatermark') : t('downloading');
-      button.setAttribute('aria-label', `${description} ${state.percent}%`);
-      button.title = `${description} ${state.percent}%`;
+      const progress = Number.isFinite(state.percent) ? ` ${state.percent}%` : '';
+      label.textContent = progress.trim() || description;
+      button.setAttribute('aria-label', `${description}${progress}`);
+      button.title = `${description}${progress}`;
     } else if (saved) {
-      label.textContent = state.status === 'opened' ? t('downloadOpen') : t('saved');
-      button.setAttribute('aria-label', state.status === 'opened' ? t('downloadOpened')
-        : state.watermarked ? t('downloadWatermarked') : t('downloadOriginalFallback'));
+      label.textContent = state.status === 'opened' ? t('downloadOpen')
+        : state.status === 'started' ? t('downloadStartedShort') : t('saved');
+      const description = state.status === 'opened' ? t('downloadOpened')
+        : state.status === 'started' ? t('downloadStarted')
+          : state.native ? t('downloadAndroidSaved')
+            : state.watermarked ? t('downloadWatermarked') : t('downloadOriginalFallback');
+      button.setAttribute('aria-label', description);
       button.title = button.getAttribute('aria-label');
       iconNode.innerHTML = state.status === 'opened' ? downloadIcon : downloadedIcon;
     } else {
@@ -282,7 +287,7 @@ export class FeedView {
     if (!post?.id || !postMediaUrl(post) || !['image', 'video'].includes(mediaKind(post))) return;
     const current = this.downloadStates.get(post.id);
     if (current?.status === 'downloading') return;
-    const state = { status: 'downloading', phase: 'download', percent: 0, watermarked: false };
+    const state = { status: 'downloading', phase: 'download', percent: null, watermarked: false };
     this.downloadStates.set(post.id, state);
     const paint = () => this.pager.mounted.forEach(item => {
       if (item._post?.id === post.id) this.paintDownload(item, post);
@@ -300,11 +305,16 @@ export class FeedView {
           paint();
         },
       });
-      state.status = result.opened ? 'opened' : 'saved';
+      state.status = result.opened ? 'opened' : result.native ? 'saved' : 'started';
+      state.native = Boolean(result.native);
       state.watermarked = result.watermarked;
-      state.percent = 100;
+      state.percent = result.direct ? null : 100;
       paint();
-      toast(t(result.opened ? 'downloadOpened' : result.watermarked ? 'downloadWatermarked' : 'downloadOriginalFallback'));
+      const message = result.opened ? 'downloadOpened'
+        : result.native ? 'downloadAndroidSaved'
+          : result.direct ? 'downloadStarted'
+            : result.watermarked ? 'downloadWatermarked' : 'downloadOriginalFallback';
+      toast(t(message));
       setTimeout(() => {
         if (this.downloadStates.get(post.id) !== state) return;
         this.downloadStates.delete(post.id);
@@ -314,7 +324,7 @@ export class FeedView {
       console.error('[feed] post media download failed', error);
       this.downloadStates.delete(post.id);
       paint();
-      toast(`${t('downloadFailed')}${error?.message ? `: ${error.message}` : ''}`);
+      toast(t(error?.code === 'DOWNLOAD_PERMISSION_DENIED' ? 'downloadPermissionDenied' : 'downloadFailed'));
     }
   }
 
