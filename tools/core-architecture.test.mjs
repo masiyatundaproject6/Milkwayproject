@@ -76,7 +76,7 @@ test('sign-in keeps stored sessions, bypasses cached Supabase responses, and dis
   assert.match(cache, /request\.headers\.has\('apikey'\)/);
   assert.match(cache, /const supabaseServiceRequest = address\.hostname\.endsWith\('\.supabase\.co'\)/);
   assert.match(cache, /SUPABASE_SDK\.test\(address\.pathname\)\) event\.respondWith\(freshAsset\(event, cdn\)\)/);
-  assert.match(worker, /milkyway-v255-responsive-layouts/);
+  assert.match(worker, /milkyway-v256-video-profile-upload/);
   assert.match(worker, /fetch\(event\.request, \{ cache: 'no-cache' \}\)/);
 });
 
@@ -98,7 +98,7 @@ test('device tiers and responsive shells cover phone, tablet, and desktop layout
   assert.match(styles, /html\[data-device="tablet"\] \.sheet-layer \.sheet:not\(\.profile-sheet-fullscreen\)/);
   assert.match(styles, /html\[data-device="desktop"\] \.bottombar/);
   assert.match(styles, /html\[data-device="desktop"\] \.call-local/);
-  assert.match(worker, /milkyway-v255-responsive-layouts/);
+  assert.match(worker, /milkyway-v256-video-profile-upload/);
   assert.match(worker, /app\/app\.css\?v=38/);
 });
 
@@ -1090,7 +1090,7 @@ test('Orbit feed subscribes to global post changes and Supabase publishes mw_pos
   assert.match(cache, /fetch\(request, \{ cache: 'no-cache' \}\)[\s\S]*try \{\s*return await refresh\(\);\s*\} catch \{\s*return saved \|\|/);
   assert.doesNotMatch(worker, /savedVideo|VIDEO_CACHES|mw-reconnect|caches\.open\('mw-media-v1'\)/);
   assert.match(worker, /directMedia:\s*true/);
-  assert.match(worker, /milkyway-v255-responsive-layouts/);
+  assert.match(worker, /milkyway-v256-video-profile-upload/);
 });
 
 test('DM call schema migration repairs call columns and reloads PostgREST schema', () => {
@@ -1230,22 +1230,31 @@ test('Nova profile toolbar opens Suggested Friends and Notifications with profil
   assert.match(main, /openProfile\(\{ id: sharedProfileId \}\)/);
 });
 
-test('profile photo upload is scoped, saved to the profile, and refreshed in the shared cache', () => {
+test('profile crop files are uploaded, saved with cache busting, and reflected in profile state', () => {
   const profileView = readFileSync(new URL('../milkyway/app/ui/profile-view.js', import.meta.url), 'utf8');
   const profileData = readFileSync(new URL('../milkyway/app/data/profiles.js', import.meta.url), 'utf8');
   const settings = readFileSync(new URL('../milkyway/app/ui/settings-view.js', import.meta.url), 'utf8');
   const main = readFileSync(new URL('../milkyway/app/main.js', import.meta.url), 'utf8');
   const migration = readFileSync(new URL('../supabase/migrations/20261206_milkyway_profile_avatar_storage.sql', import.meta.url), 'utf8');
   const repair = readFileSync(new URL('../supabase/milkyway-schema-repair.sql', import.meta.url), 'utf8');
-  assert.match(profileView, /event\.currentTarget\.files\?\.\[0\] \|\| null/);
+  assert.match(profileView, /const file = input\.files\?\.\[0\] \|\| null/);
   assert.match(profileView, /PROFILE_PHOTO_TYPES = new Set\(\['image\/jpeg', 'image\/png', 'image\/webp', 'image\/heic'/);
   assert.match(profileView, /storage\.from\('portfolio'\)\.upload\(uploadedPath, selectedPhoto/);
+  assert.match(profileView, /this\.cropper\.open\(optimized\.full, 'avatar'\)/);
+  assert.match(profileView, /this\.cropper\.open\(optimized\.full, 'cover'\)/);
+  assert.match(profileView, /const file = new File\(\[blob\], `\$\{this\.mode\}-photo\.jpg`/);
+  assert.match(profileView, /#saveQuickImage\(framed, mode\)/);
+  assert.match(profileView, /upload\(uploadedPath, croppedFile/);
+  assert.match(profileView, /cacheBustedProfileImage\(publicUrl\)/);
+  assert.match(profileView, /searchParams\.set\('t', String\(Date\.now\(\)\)\)/);
+  assert.match(profileView, /#applyProfileImages\(updatedProfile\)/);
   assert.match(profileView, /changes\.avatar_url = avatarUrl/);
   assert.match(profileView, /profiles\.update\(updatedProfile\)/);
   assert.match(profileView, /profile-avatar-shortcut/);
   assert.match(profileView, /openFilePicker\(photoInput\)/);
   assert.match(profileView, /openForPhoto\(file\)/);
   assert.match(profileData, /bus\.emit\('profile', profile\)/);
+  assert.match(profileData, /cover: safePublicText\(row\.cover\) \|\| safePublicText\(row\.cover_url\)/);
   assert.match(settings, /bus\.on\('profile'/);
   assert.match(settings, /nova-profile-photo-button/);
   assert.match(settings, /openFilePicker\(this\.photoShortcutInput\)/);
@@ -1269,13 +1278,24 @@ test('media picker detects device file extensions and signatures when MIME types
   assert.equal(clicked, true);
 });
 
-test('compose upload normalizes MIME type and reports storage transport errors with upload phase', () => {
+test('compose previews video frames, retries transient uploads, and keeps network errors user-friendly', () => {
   const compose = readFileSync(new URL('../milkyway/app/ui/compose-sheet.js', import.meta.url), 'utf8');
   const optimizer = readFileSync(new URL('../milkyway/app/core/media-optimizer.js', import.meta.url), 'utf8');
+  const i18n = readFileSync(new URL('../milkyway/app/core/i18n.js', import.meta.url), 'utf8');
   assert.match(compose, /identifyMediaFile\(file\)/);
   assert.match(compose, /contentType: info\.type/);
+  assert.match(compose, /autoplay: true, loop: true, playsinline: true, muted: true, preload: 'auto'/);
+  assert.match(compose, /createVideoPreview\(entry\.file\)/);
   assert.match(compose, /openFilePicker\(input\)/);
-  assert.match(compose, /postNetworkFailed'\)\} \(\$\{phase\}\): \$\{message/);
+  assert.match(compose, /const attempts = storagePath \? 1 : 3/);
+  assert.match(compose, /retryableStorageError\(error\)/);
+  assert.match(compose, /bucket\.upload\(path, file, \{/);
+  assert.match(compose, /return t\('postNetworkFailed'\)/);
+  assert.doesNotMatch(compose, /postNetworkFailed'\)\} \(\$\{phase\}\): \$\{message/);
+  assert.match(i18n, /postUploadRetrying: 'The upload was interrupted\. Retrying/);
+  assert.match(i18n, /Upakiaji umekatizwa\. Inajaribu tena/);
+  assert.match(i18n, /tap Publish to retry; your caption and selected media are still here/);
+  assert.match(i18n, /uguse Chapisha kujaribu tena; maelezo na media ulizochagua bado vipo/);
   assert.match(optimizer, /decodeImage\(file\)/);
   assert.match(optimizer, /isHeic/);
   assert.match(optimizer, /video\.videoWidth > 4096 \|\| video\.videoHeight > 4096/);

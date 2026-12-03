@@ -26,6 +26,7 @@ const normalize = row => {
     name: safePublicText(row.name) || safePublicText(row.full_name) || safePublicText(row.display_name) || username || 'MilkyWay',
     username,
     avatar: safePublicText(row.avatar) || safePublicText(row.avatar_url),
+    cover: safePublicText(row.cover) || safePublicText(row.cover_url),
     private: row.private == null && row.is_private == null ? null : Boolean(row.private ?? row.is_private),
   };
 };
@@ -40,17 +41,19 @@ export const profiles = {
       const hasName = safePublicText(item.name) || safePublicText(item.full_name) || safePublicText(item.display_name);
       const hasUsername = safePublicText(item.username);
       const hasAvatar = safePublicText(item.avatar) || safePublicText(item.avatar_url);
+      const hasCover = safePublicText(item.cover) || safePublicText(item.cover_url);
       const profile = {
         ...incoming,
         name: hasName || before?.name || incoming.name,
         username: hasUsername ? incoming.username : before?.username || incoming.username,
         avatar: hasAvatar || before?.avatar || incoming.avatar,
+        cover: hasCover || before?.cover || incoming.cover,
         private: incoming.private == null ? before?.private ?? null : incoming.private,
       };
       memory.set(profile.id, profile);
       profileRefreshAt.delete(profile.id);
       if (!before || before.avatar !== profile.avatar || before.name !== profile.name
-        || before.username !== profile.username || before.private !== profile.private
+        || before.username !== profile.username || before.cover !== profile.cover || before.private !== profile.private
         || store.age(`profile:${profile.id}`) > PROFILE_MAX_AGE) store.set(`profile:${profile.id}`, profile);
     }
   },

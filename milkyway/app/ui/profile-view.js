@@ -34,6 +34,13 @@ const profileText = value => {
   if (/^(?:null|undefined)$/i.test(cleaned)) return '';
   return cleaned.replace(/\b(?:null|undefined)\b/gi, '').replace(/\s{2,}/g, ' ').trim();
 };
+const isNetworkFailure = error => /failed to fetch|fetch failed|networkerror|network error|err_network|load failed|network request failed|timeout|timed out/i
+  .test(String(error?.message || error || ''));
+const cacheBustedProfileImage = value => {
+  const url = new URL(value, location.origin);
+  url.searchParams.set('t', String(Date.now()));
+  return url.href;
+};
 const profileErrorText = (error, fallback) => {
   const message = profileText(error?.message);
   const code = profileText(error?.code);
@@ -1278,25 +1285,26 @@ export class ProfileView {
     }
   }
 
-  async #saveQuickImage(file, mode) {
+  async #saveQuickImage(croppedFile, mode) {
     let uploadedPath = '';
     try {
       const sb = await supabase();
-      const info = await identifyMediaFile(file);
+      const info = await identifyMediaFile(croppedFile);
       if (info.kind !== 'image' || !['image/jpeg', 'image/png', 'image/webp'].includes(info.type)) {
         throw new Error(t('photoUnsupported'));
       }
-      if (file.size > PROFILE_PHOTO_MAX_BYTES) throw new Error(t('photoTooLarge'));
+      if (croppedFile.size > PROFILE_PHOTO_MAX_BYTES) throw new Error(t('photoTooLarge'));
       const folder = mode === 'cover' ? 'covers' : 'avatars';
       uploadedPath = `milkyway/${auth.userId}/${folder}/${crypto.randomUUID()}.${info.extension}`;
-      const { error: uploadError } = await sb.storage.from('portfolio').upload(uploadedPath, file, {
+      const { error: uploadError } = await sb.storage.from('portfolio').upload(uploadedPath, croppedFile, {
         contentType: info.type,
         cacheControl: '3600',
         upsert: false,
       });
       if (uploadError) throw uploadError;
-      const url = sb.storage.from('portfolio').getPublicUrl(uploadedPath)?.data?.publicUrl;
-      if (!url) throw new Error(t('photoUploadFailed'));
+      const publicUrl = sb.storage.from('portfolio').getPublicUrl(uploadedPath)?.data?.publicUrl;
+      if (!publicUrl) throw new Error(t('photoUploadFailed'));
+      const url = cacheBustedProfileImage(publicUrl);
 
       let saved;
       if (mode === 'cover') {
@@ -1333,6 +1341,10 @@ export class ProfileView {
         avatar: mode === 'avatar' ? saved.avatar_url : current.avatar || '',
         cover: mode === 'cover' ? saved.cover_url || cachedCover(auth.userId) : current.cover || cachedCover(auth.userId),
       });
+      this.#applyProfileImages({
+        avatar: mode === 'avatar' ? saved.avatar_url : '',
+        cover: mode === 'cover' ? saved.cover_url || cachedCover(auth.userId) : '',
+      });
       this.#load(this.id);
       toast('✓');
     } catch (error) {
@@ -1346,7 +1358,23 @@ export class ProfileView {
         }
       }
       console.error('[profile] quick image update failed.', error);
-      toast(profileErrorText(error, t('profileSettingsUnavailable')));
+      toast(isNetworkFailure(error) ? t('photoUploadFailed') : profileErrorText(error, t('profileSettingsUnavailable')));
+    }
+  }
+
+  #applyProfileImages({ avatar: avatarUrl, cover: coverUrl }) {
+    this.profile = {
+      ...(this.profile || {}),
+      ...(avatarUrl ? { avatar: avatarUrl } : {}),
+      ...(coverUrl ? { cover: coverUrl } : {}),
+    };
+    if (avatarUrl) {
+      const image = this.content.querySelector('.profile-head .avatar');
+      if (image) image.replaceWith(avatar({ ...this.profile, name: profileText(this.profile.name) }, 84));
+    }
+    if (coverUrl) {
+      const cover = this.content.querySelector('.profile-cover');
+      if (cover) cover.replaceChildren(h('img', { src: coverUrl, alt: '', decoding: 'async' }));
     }
   }
 
@@ -1465,7 +1493,9 @@ export class ProfileView {
           : profileText(row.interests) || this.profile?.interests || '',
         private: row.is_private ?? currentCached?.private ?? this.profile?.private ?? false,
       };
-      if (id) profiles.prime([{ id, name: person.name, username: person.username, avatar: person.avatar, private: person.private }]);
+      if (id) profiles.prime([{
+        id, name: person.name, username: person.username, avatar: person.avatar, cover: person.cover, private: person.private,
+      }]);
       this.sheet.title = this.own ? t('me') : profileText(person.name) !== 'MilkyWay'
         ? profileText(person.name) : resolvedUsername ? `@${resolvedUsername}` : t('profile');
       const fetchedPosts = Array.isArray(posts.data) ? posts.data : [];
@@ -1912,8 +1942,12 @@ export class ProfileView {
       try {
         await validateProfilePhoto(file);
         if (version !== selectionVersion) return;
-        previewUrl = URL.createObjectURL(file);
-        selectedPhoto = file;
+        const optimized = await optimizeImage(file);
+        if (version !== selectionVersion) return;
+        const croppedFile = await this.cropper.open(optimized.full, 'avatar');
+        if (version !== selectionVersion || !croppedFile) return;
+        previewUrl = URL.createObjectURL(croppedFile);
+        selectedPhoto = croppedFile;
         photoPreview.replaceChildren(avatar({ ...profile, avatar: previewUrl }, 72));
         message.textContent = '';
       } catch (error) {
@@ -1946,8 +1980,12 @@ export class ProfileView {
       try {
         await validateProfilePhoto(file);
         if (version !== selectionVersion) return;
-        coverPreviewUrl = URL.createObjectURL(file);
-        selectedCover = file;
+        const optimized = await optimizeImage(file);
+        if (version !== selectionVersion) return;
+        const croppedFile = await this.cropper.open(optimized.full, 'cover');
+        if (version !== selectionVersion || !croppedFile) return;
+        coverPreviewUrl = URL.createObjectURL(croppedFile);
+        selectedCover = croppedFile;
         coverPreview.replaceChildren(h('img', { src: coverPreviewUrl, alt: '', decoding: 'async' }));
         message.textContent = '';
       } catch (error) {
@@ -1962,8 +2000,18 @@ export class ProfileView {
         }
       }
     };
-    photoInput.addEventListener('change', event => { void selectPhoto(event.currentTarget.files?.[0] || null); });
-    coverInput.addEventListener('change', event => { void selectCover(event.currentTarget.files?.[0] || null); });
+    photoInput.addEventListener('change', event => {
+      const input = event.currentTarget;
+      const file = input.files?.[0] || null;
+      input.value = '';
+      void selectPhoto(file);
+    });
+    coverInput.addEventListener('change', event => {
+      const input = event.currentTarget;
+      const file = input.files?.[0] || null;
+      input.value = '';
+      void selectCover(file);
+    });
     const submit = h('button', { class: 'pill-btn hot wide', type: 'submit' }, t('save'));
     this.content.replaceChildren(h('form', { class: 'stack', onsubmit: async event => {
       event.preventDefault();
@@ -2008,9 +2056,9 @@ export class ProfileView {
           });
           if (uploadError) throw uploadError;
           uploadedPaths.push(uploadedPath);
-          const result = sb.storage.from('portfolio').getPublicUrl(uploadedPath);
-          avatarUrl = result?.data?.publicUrl;
-          if (!avatarUrl) throw new Error(t('photoUploadFailed'));
+          const publicUrl = sb.storage.from('portfolio').getPublicUrl(uploadedPath)?.data?.publicUrl;
+          if (!publicUrl) throw new Error(t('photoUploadFailed'));
+          avatarUrl = cacheBustedProfileImage(publicUrl);
         }
         if (selectedCover) {
           const optimized = await optimizeImage(selectedCover);
@@ -2026,9 +2074,9 @@ export class ProfileView {
           });
           if (uploadError) throw uploadError;
           uploadedPaths.push(coverPath);
-          const result = sb.storage.from('portfolio').getPublicUrl(coverPath);
-          coverUrl = result?.data?.publicUrl;
-          if (!coverUrl) throw new Error(t('photoUploadFailed'));
+          const publicUrl = sb.storage.from('portfolio').getPublicUrl(coverPath)?.data?.publicUrl;
+          if (!publicUrl) throw new Error(t('photoUploadFailed'));
+          coverUrl = cacheBustedProfileImage(publicUrl);
         }
         const changes = { display_name: name.value.trim(), username: normalizedHandle, bio: bio.value.trim() || null };
         if (avatarUrl) changes.avatar_url = avatarUrl;
@@ -2070,6 +2118,7 @@ export class ProfileView {
           cover: saved.cover_url || cachedCover(auth.userId),
         };
         profiles.update(updatedProfile);
+        this.#applyProfileImages(updatedProfile);
         clearInterval(this.usernameCooldownTimer);
         if (previewUrl) URL.revokeObjectURL(previewUrl);
         previewUrl = '';
@@ -2104,6 +2153,8 @@ export class ProfileView {
           t('photoUploadFailed'),
           t('profileSettingsUnavailable'),
         ].includes(errorText)) message.textContent = errorText;
+        else if (isNetworkFailure(error) && (selectedPhoto || selectedCover)) message.textContent = t('photoUploadFailed');
+        else if (isNetworkFailure(error)) message.textContent = t('profileSettingsUnavailable');
         else message.textContent = profileErrorText(error, t('profileSettingsUnavailable'));
         submit.disabled = false; choosePhoto.disabled = false; chooseCover.disabled = false; photoInput.disabled = false; coverInput.disabled = false;
       }

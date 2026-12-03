@@ -118,11 +118,22 @@ async function mapConcurrent(items, limit, run) {
   return results;
 }
 
+function retryableStorageError(error) {
+  const message = String(error?.message || error || '');
+  const status = Number(error?.statusCode || error?.status || 0);
+  return error?.name === 'AbortError'
+    || /failed to fetch|fetch failed|networkerror|network error|err_network|load failed|network request failed|timeout|timed out/i.test(message)
+    || [408, 425, 429].includes(status)
+    || (status >= 500 && status < 600);
+}
+
 function publishError(error, phase) {
   const message = String(error?.message || error || '').replace(/\b(?:null|undefined)\b/gi, '').replace(/\s+/g, ' ').trim();
   const code = String(error?.code || '');
-  if (/failed to fetch|networkerror|load failed|network request failed|timeout|timed out/i.test(message)) {
-    return `${t('postNetworkFailed')} (${phase}): ${message || t('retry')}`;
+  const status = Number(error?.statusCode || error?.status || 0);
+  if (/failed to fetch|fetch failed|networkerror|network error|err_network|load failed|network request failed|timeout|timed out/i.test(message)
+    || [408, 425, 429].includes(status) || (status >= 500 && status < 600)) {
+    return t('postNetworkFailed');
   }
   if (code === 'PGRST204' || /schema cache|column .*mw_posts|could not find the .*column/i.test(message)) {
     return `${t('postSchemaFailed')} ${message}`;
@@ -986,11 +997,34 @@ export class ComposeSheet {
     this.preview.replaceChildren();
     for (const [index, entry] of this.files.entries()) {
       const media = entry.kind === 'video'
-        ? h('video', { src: entry.url, controls: true, playsinline: true, muted: true, preload: 'metadata' })
+        ? h('video', {
+          src: entry.url, poster: entry.posterUrl || undefined, controls: true,
+          autoplay: true, loop: true, playsinline: true, muted: true, preload: 'auto',
+          'aria-label': entry.file.name || t('recordVideo'),
+        })
         : h('img', { src: entry.url, alt: `${t('slide')} ${index + 1}` });
       this.preview.append(h('div', { class: 'compose-photo' }, media,
         h('span', { class: 'compose-photo-index' }, String(index + 1)),
         h('button', { class: 'link', type: 'button', 'aria-label': `${t('remove')} ${index + 1}`, onclick: () => this.#removePhoto(index) }, t('remove'))));
+      if (entry.kind === 'video') {
+        entry.previewElement = media;
+        const playback = media.play();
+        if (playback?.catch) void playback.catch(error => {
+          console.info('[compose] selected video preview is waiting for its poster or a play action', error);
+        });
+        if (!entry.posterTask) {
+          entry.posterTask = createVideoPreview(entry.file).then(posterFile => {
+            if (!posterFile || !this.files.includes(entry)) return null;
+            entry.posterFile = posterFile;
+            entry.posterUrl = URL.createObjectURL(posterFile);
+            if (entry.previewElement?.isConnected) entry.previewElement.poster = entry.posterUrl;
+            return posterFile;
+          }).catch(error => {
+            console.warn('[compose] selected video poster could not be prepared', error);
+            return null;
+          });
+        }
+      }
     }
     if (this.files.length > 1 && this.files.every(entry => entry.kind === 'image')) {
       this.preview.prepend(h('small', { class: 'muted compose-count' }, `${this.files.length} ${t('photosInSlideshow')}`));
@@ -1449,7 +1483,10 @@ export class ComposeSheet {
       this.mediaSelection++;
       this.mediaPending = false;
     }
-    for (const entry of this.files) URL.revokeObjectURL(entry.url);
+    for (const entry of this.files) {
+      URL.revokeObjectURL(entry.url);
+      if (entry.posterUrl) URL.revokeObjectURL(entry.posterUrl);
+    }
     this.files = [];
     this.preview.replaceChildren();
     this.stage?.classList.remove('has-media');
@@ -1536,7 +1573,10 @@ export class ComposeSheet {
 
   #removePhoto(index) {
     const [removed] = this.files.splice(index, 1);
-    if (removed) URL.revokeObjectURL(removed.url);
+    if (removed) {
+      URL.revokeObjectURL(removed.url);
+      if (removed.posterUrl) URL.revokeObjectURL(removed.posterUrl);
+    }
     if (!this.files.length) {
       this.#releaseMedia();
       this.photoEditor.hidden = true;
@@ -1950,16 +1990,50 @@ export class ComposeSheet {
     try {
       const info = await identifyMediaFile(file);
       if (info.kind === 'unknown' || !info.type) throw new Error(t('mediaType'));
-      const path = storagePath || `milkyway/${auth.userId}/${Date.now()}-${crypto.randomUUID()}-${name}`;
-      const uploaded = await sb.storage.from('portfolio').upload(path, file, {
-        contentType: info.type,
-        cacheControl: '3600',
-        upsert: false,
-      });
-      if (uploaded.error) throw uploaded.error;
-      const publicUrl = sb.storage.from('portfolio').getPublicUrl(path)?.data?.publicUrl;
-      if (!publicUrl) throw new Error('Supabase Storage did not return a public URL.');
-      return { url: publicUrl, path };
+      const bucket = sb.storage.from('portfolio');
+      const attempts = storagePath ? 1 : 3;
+      const failedPaths = [];
+      const cleanFailedAttempts = async () => {
+        if (!failedPaths.length) return;
+        try {
+          const { error } = await bucket.remove(failedPaths);
+          if (error) console.warn('[compose] could not remove an interrupted media upload', error);
+        } catch (error) {
+          console.warn('[compose] could not remove an interrupted media upload', error);
+        }
+      };
+      for (let attempt = 0; attempt < attempts; attempt++) {
+        const path = storagePath || `milkyway/${auth.userId}/${Date.now()}-${crypto.randomUUID()}-${name}`;
+        try {
+          const { error } = await bucket.upload(path, file, {
+            contentType: info.type,
+            cacheControl: '3600',
+            upsert: false,
+          });
+          if (error) throw error;
+          const publicUrl = bucket.getPublicUrl(path)?.data?.publicUrl;
+          if (!publicUrl) throw new Error('Supabase Storage did not return a public URL.');
+          await cleanFailedAttempts();
+          return { url: publicUrl, path };
+        } catch (error) {
+          failedPaths.push(path);
+          if (attempt + 1 < attempts && retryableStorageError(error)) {
+            console.warn('[compose] transient media upload failure; retrying', { name, attempt: attempt + 1 });
+            this.message.textContent = t('postUploadRetrying');
+            this.wait.update('publish', t('postUploadRetrying'));
+            await new Promise(resolve => setTimeout(resolve, 500 * (2 ** attempt)));
+            continue;
+          }
+          await cleanFailedAttempts();
+          throw Object.assign(new Error(error?.message || String(error)), {
+            cause: error,
+            code: error?.code,
+            statusCode: error?.statusCode,
+            publishPhase: `uploading ${name}`,
+          });
+        }
+      }
+      throw new Error(t('postNetworkFailed'));
     } catch (error) {
       throw Object.assign(new Error(error?.message || String(error)), {
         cause: error,
@@ -2003,7 +2077,8 @@ export class ComposeSheet {
       const mediaPreviewItems = [];
       let media_url = null;
       if (video) {
-        const selectedVideo = this.files[0].file;
+        const videoEntry = this.files[0];
+        const selectedVideo = videoEntry.file;
         this.message.textContent = t('optimizingMedia');
         await yieldToBrowser();
         const videoFile = await optimizeVideo(selectedVideo, { onProgress: progress => {
@@ -2012,9 +2087,12 @@ export class ComposeSheet {
         } });
         this.message.textContent = t('uploading');
         this.wait.update('publish', t('uploading'));
+        const posterPromise = videoEntry.posterTask
+          ? videoEntry.posterTask.then(posterFile => posterFile || createVideoPreview(videoFile))
+          : createVideoPreview(videoFile);
         const [uploaded, posterFile] = await Promise.all([
           this.#upload(sb, videoFile),
-          createVideoPreview(videoFile),
+          posterPromise,
         ]);
         media_url = uploaded.url;
         if (posterFile) {
