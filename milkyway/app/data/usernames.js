@@ -108,6 +108,13 @@ export function displayNameFromEmail(email) {
   }).join(' ');
 }
 
+export function authMetadataDisplayName(user) {
+  const metadata = user?.user_metadata || {};
+  const metadataName = [metadata.full_name, metadata.name, metadata.given_name, metadata.display_name]
+    .find(value => typeof value === 'string' && safePublicText(value));
+  return safePublicText(metadataName || '') || displayNameFromEmail(user?.email || '');
+}
+
 function usernameBase(value) {
   return String(value || '')
     .normalize('NFKD').replace(/[\u0300-\u036f]/g, '')

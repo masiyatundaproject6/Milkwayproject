@@ -1,10 +1,11 @@
 // Sign-in sheet (email + password through supabase-js, loaded only when this opens).
 import { t, lang, languages, setLanguage } from '../core/i18n.js';
-import { auth, beginGoogleOAuth, passwordRecoveryRedirectTo, supabase } from '../core/net.js';
+import { auth, authCallbackRedirectTo, beginGoogleOAuth, passwordRecoveryRedirectTo, supabase } from '../core/net.js';
+import { authErrorMessage, isDuplicateEmailError, normalizeAuthEmail } from '../core/auth-errors.js';
 import { bus } from '../core/events.js';
 import { Sheet } from './sheet.js';
 import { h, icon, toast } from './dom.js';
-import { registrationIdentity } from '../data/usernames.js';
+import { displayNameFromEmail, registrationIdentity } from '../data/usernames.js';
 import { profiles } from '../data/profiles.js';
 import { EmailActionSheet } from './email-action-sheet.js';
 
@@ -27,15 +28,7 @@ function passwordControl(input) {
 }
 
 function authError(error) {
-  const message = String(error?.message || '');
-  if (/username.*reserved|reserved.*username/i.test(message)) return t('usernameReserved');
-  if (/username.*(duplicate|already exists)|duplicate key/i.test(message)) return t('usernameTaken');
-  if (/username.*3.?20|username.*lowercase/i.test(message)) return t('usernameRule');
-  if (/invalid login credentials/i.test(message)) return t('authInvalidCredentials');
-  if (/user already registered|already been registered/i.test(message)) return t('authEmailAlreadyRegistered');
-  if (/password.*(weak|short|least)/i.test(message)) return t('passwordRule');
-  if (/invalid email/i.test(message)) return t('authInvalidEmail');
-  return message || t('authGenericError');
+  return authErrorMessage(error);
 }
 
 function fieldError(input) {
@@ -74,10 +67,10 @@ class AuthNoticeSheet {
     this.onAccept = null;
   }
 
-  open(message, { onAccept } = {}) {
+  open(message, { onAccept, acceptLabel = 'authTryAgain' } = {}) {
     this.copy.textContent = String(message || t('authGenericError'));
     this.hint.textContent = t('authNoticeHint');
-    this.acceptButton.textContent = t('authTryAgain');
+    this.acceptButton.textContent = t(acceptLabel);
     this.cancelButton.textContent = t('cancel');
     this.onAccept = onAccept || null;
     this.sheet.open();
@@ -94,6 +87,10 @@ class AuthNoticeSheet {
 export class AuthSheet {
   constructor() {
     this.sheet = new Sheet({ title: t('signIn'), className: 'auth-sheet' });
+    const displayName = h('input', {
+      id: 'auth-display-name', class: 'field', type: 'text', autocomplete: 'name',
+      placeholder: t('displayNamePlaceholder'), 'aria-label': t('displayName'), maxlength: 80,
+    });
     const username = h('input', {
       id: 'auth-username', class: 'field', type: 'text', autocomplete: 'username', autocapitalize: 'none',
       placeholder: t('usernameOptionalPlaceholder'), 'aria-label': t('username'), maxlength: 20,
@@ -116,6 +113,8 @@ export class AuthSheet {
       id: 'auth-confirmation', class: 'field', type: 'password', autocomplete: 'new-password',
       placeholder: t('confirmPasswordPlaceholder'), 'aria-label': t('confirmPassword'), minlength: 8,
     });
+    const displayNameWrap = h('div', { class: 'auth-field-wrap', hidden: true },
+      h('label', { class: 'auth-label', for: displayName.id }, t('displayName')), displayName);
     const usernameWrap = h('div', { class: 'auth-field-wrap', hidden: true },
       h('label', { class: 'auth-label', for: username.id }, t('username')), username);
     const usernameSuggestions = h('div', {
@@ -163,9 +162,9 @@ export class AuthSheet {
     const policyLink = h('a', { class: 'link center', href: '/privacy.html' }, t('privacyPolicy'));
     const emailActionSheet = new EmailActionSheet();
     const authNoticeSheet = new AuthNoticeSheet();
-    const showAuthNotice = (notice, onAccept) => {
+    const showAuthNotice = (notice, onAccept, acceptLabel = 'authTryAgain') => {
       message.textContent = '';
-      authNoticeSheet.open(notice, { onAccept });
+      authNoticeSheet.open(notice, { onAccept, acceptLabel });
     };
     confirmationNotice.setAttribute('aria-controls', emailActionSheet.sheet.root.id);
     let submittedEmail = '';
@@ -188,7 +187,7 @@ export class AuthSheet {
         message.textContent = t('loading');
         try {
           const sb = await supabase();
-          submittedEmail = email.value.trim();
+          submittedEmail = normalizeAuthEmail(email.value);
           const { error } = await sb.auth.resetPasswordForEmail(submittedEmail, {
             redirectTo: passwordRecoveryRedirectTo(),
           });
@@ -287,6 +286,10 @@ export class AuthSheet {
       subtitle.textContent = t(creating ? 'authSignUpSubtitle' : 'authSignInSubtitle');
       submit.textContent = creating ? t('createAccount') : t('signIn');
       form.dataset.mode = mode;
+      displayNameWrap.hidden = !creating;
+      if (creating && !displayName.dataset.edited && email.value) {
+        displayName.value = displayNameFromEmail(normalizeAuthEmail(email.value));
+      }
       usernameWrap.hidden = !creating;
       whatsappWrap.hidden = !creating;
       usernameSuggestions.replaceChildren();
@@ -296,6 +299,7 @@ export class AuthSheet {
       confirmationWrap.hidden = !creating;
       confirmation.required = creating;
       forgotPassword.hidden = creating;
+      forgotPassword.disabled = creating;
       password.autocomplete = creating ? 'new-password' : 'current-password';
       password.minLength = creating ? 8 : 0;
       password.placeholder = t(creating ? 'newPasswordPlaceholder' : 'passwordPlaceholder');
@@ -316,6 +320,12 @@ export class AuthSheet {
     });
     email.addEventListener('input', () => {
       if (!confirmationNotice.hidden) confirmationNotice.hidden = true;
+      if (mode === 'signup' && !displayName.dataset.edited) {
+        displayName.value = displayNameFromEmail(normalizeAuthEmail(email.value));
+      }
+    });
+    displayName.addEventListener('input', () => {
+      displayName.dataset.edited = 'true';
     });
     const form = h('form', {
       class: 'stack auth-form',
@@ -350,10 +360,12 @@ export class AuthSheet {
           const sb = await supabase();
           let result;
           let identity = null;
+          const normalizedEmail = normalizeAuthEmail(email.value);
           if (mode === 'signup') {
             identity = await registrationIdentity(sb, {
-              email: email.value.trim(),
+              email: normalizedEmail,
               requestedUsername: username.value,
+              requestedDisplayName: displayName.value,
               suggestConflicts: true,
             });
             if (identity.suggestions?.length) {
@@ -362,48 +374,53 @@ export class AuthSheet {
             }
             renderUsernameSuggestions([]);
             result = await sb.auth.signUp({
-              email: email.value.trim(),
+              email: normalizedEmail,
               password: password.value,
               options: {
-                emailRedirectTo: `${location.origin}/milkyway/`,
+                emailRedirectTo: authCallbackRedirectTo(),
                 data: {
                   username: identity.username,
                   full_name: identity.displayName,
                   display_name: identity.displayName,
+                  name: identity.displayName,
                   username_auto_generated: identity.usernameAutoGenerated,
                   whatsapp_phone: whatsapp.value.trim(),
                 },
               },
             });
           } else {
-            result = await sb.auth.signInWithPassword({ email: email.value.trim(), password: password.value });
+            result = await sb.auth.signInWithPassword({ email: normalizedEmail, password: password.value });
           }
           const { data, error } = result;
           if (error) throw error;
-          if (mode === 'signup' && data.user?.id && identity) {
-            const profile = {
+          if (mode === 'signup' && data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+            showAuthNotice(t('authEmailAlreadyRegistered'), () => {
+              setMode('signin');
+              password.focus();
+            }, 'authModeSignIn');
+            return;
+          }
+          if (mode === 'signup' && data.user?.id && identity && data.session) {
+            const { error: profileError } = await sb.from('mw_profiles').upsert({
+              id: data.user.id,
+              display_name: identity.displayName,
+              username: identity.username,
+              avatar_url: '',
+            }, { onConflict: 'id' });
+            if (profileError) throw profileError;
+            profiles.update({
               id: data.user.id,
               full_name: identity.displayName,
               name: identity.displayName,
               username: identity.username,
               avatar: '',
-            };
-            profiles.update(profile);
-            if (data.session) {
-              const { error: profileError } = await sb.from('mw_profiles').upsert({
-                id: data.user.id,
-                display_name: identity.displayName,
-                username: identity.username,
-                avatar_url: '',
-              }, { onConflict: 'id' });
-              if (profileError) throw profileError;
-            }
+            });
           }
           password.value = '';
           confirmation.value = '';
           whatsapp.value = '';
           if (mode === 'signup' && !data.session) {
-            submittedEmail = email.value.trim();
+            submittedEmail = normalizedEmail;
             message.textContent = '';
             confirmationNotice.textContent = t('confirmEmailSent');
             confirmationNotice.hidden = false;
@@ -414,7 +431,16 @@ export class AuthSheet {
           this.sheet.close();
           toast(mode === 'signup' ? t('accountCreated') : '✓');
         } catch (error) {
-          showAuthNotice(authError(error), () => form.requestSubmit());
+          console.warn('[auth] signup or sign-in failed', {
+            code: error?.code || error?.error_code || '',
+            status: error?.status || 0,
+          });
+          showAuthNotice(authError(error), () => {
+            if (isDuplicateEmailError(error)) {
+              setMode('signin');
+              password.focus();
+            } else form.requestSubmit();
+          }, isDuplicateEmailError(error) ? 'authModeSignIn' : 'authTryAgain');
         } finally {
           submit.disabled = false;
           signInMode.disabled = false;
@@ -427,6 +453,7 @@ export class AuthSheet {
     },
     modeSwitcher,
     subtitle,
+    displayNameWrap,
     usernameWrap,
     emailWrap,
     whatsappWrap,

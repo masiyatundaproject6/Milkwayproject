@@ -2161,6 +2161,33 @@ test('registration prompts on protected actions without persistent guest feed bu
   }
 });
 
+test('signup normalizes email, detects obfuscated duplicates, and returns verification to the app', () => {
+  const auth = readFileSync(new URL('../milkyway/app/ui/auth-sheet.js', import.meta.url), 'utf8');
+  const network = readFileSync(new URL('../milkyway/app/core/net.js', import.meta.url), 'utf8');
+  const errors = readFileSync(new URL('../milkyway/app/core/auth-errors.js', import.meta.url), 'utf8');
+  const names = readFileSync(new URL('../milkyway/app/data/usernames.js', import.meta.url), 'utf8');
+  const main = readFileSync(new URL('../milkyway/app/main.js', import.meta.url), 'utf8');
+  const config = readFileSync(new URL('../supabase/config.toml', import.meta.url), 'utf8');
+  const strings = readFileSync(new URL('../milkyway/app/core/i18n.js', import.meta.url), 'utf8');
+  assert.match(auth, /normalizeAuthEmail\(email\.value\)/);
+  assert.match(auth, /data\.user && Array\.isArray\(data\.user\.identities\) && data\.user\.identities\.length === 0/);
+  assert.match(auth, /emailRedirectTo: authCallbackRedirectTo\(\)/);
+  assert.match(auth, /requestedDisplayName: displayName\.value/);
+  assert.match(auth, /displayNameFromEmail\(normalizeAuthEmail\(email\.value\)\)/);
+  assert.match(auth, /data\.user\?\.id && identity && data\.session/);
+  assert.match(network, /export function authCallbackRedirectTo\(\)/);
+  assert.match(network, /\?\s*NATIVE_OAUTH_CALLBACK\s*:\s*new URL\('\/milkyway\/', location\.origin\)\.href/);
+  assert.match(config, /"com\.masiyatunda\.milkyway:\/\/auth\/callback"/);
+  assert.match(errors, /export function isDuplicateEmailError/);
+  assert.match(errors, /export function normalizeAuthEmail/);
+  assert.match(names, /metadata\.full_name, metadata\.name, metadata\.given_name/);
+  assert.match(main, /authMetadataDisplayName\(user\)/);
+  for (const key of ['authEmailNotConfirmed', 'authVerificationExpired', 'authRateLimited', 'authNetworkError']) {
+    assert.match(strings, new RegExp(`${key}:`));
+  }
+  assert.match(strings, /authEmailNotConfirmed: 'Thibitisha barua pepe/);
+});
+
 test('feed likes and saves require sign-in, send authenticated writes, and preserve failed-write reasons', () => {
   const feedData = readFileSync(new URL('../milkyway/app/data/feed.js', import.meta.url), 'utf8');
   const feedView = readFileSync(new URL('../milkyway/app/ui/feed-view.js', import.meta.url), 'utf8');

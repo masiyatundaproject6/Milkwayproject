@@ -8,6 +8,7 @@
 import { auth, isOnline, supabase, AUTHENTICATION_REQUIRED_EVENT } from './core/net.js';
 import { bus, idle } from './core/events.js';
 import { t } from './core/i18n.js';
+import { authErrorMessage } from './core/auth-errors.js';
 import { FeedView } from './ui/feed-view.js';
 import { playback } from './ui/playback.js';
 import { toast } from './ui/dom.js';
@@ -15,7 +16,7 @@ import { profiles } from './data/profiles.js';
 import { fetchSharedPost } from './data/feed.js';
 import { startUpdateCheck } from './core/update-check.js';
 import { initPushNotifications } from './core/push.js';
-import { registrationIdentity } from './data/usernames.js';
+import { authMetadataDisplayName, registrationIdentity } from './data/usernames.js';
 
 // Conversation-room links belong to a screen that is not in this shell yet. Call links (#call=<id>) open the call screen.
 const comingSoon = hash => /^#live=mw-conversation-/.test(hash);
@@ -26,7 +27,7 @@ const soon = () => toast(t('soon'));
 const $ = id => document.getElementById(id);
 const shell = document.documentElement;
 addEventListener('mw:auth-callback-error', event => {
-  toast(event.detail?.message || t('authGenericError'));
+  toast(authErrorMessage(event.detail || {}));
 });
 addEventListener('mw:password-recovery', () => {
   import('./ui/password-sheet.js')
@@ -645,7 +646,7 @@ async function syncGoogleProfile() {
     const identity = await registrationIdentity(sb, {
       email: user.email || '',
       requestedUsername: existing?.username || '',
-      requestedDisplayName: metadata.full_name || metadata.name || metadata.display_name || '',
+      requestedDisplayName: authMetadataDisplayName(user),
       excludeId: userId,
     });
     const googleAvatar = [metadata.avatar_url, metadata.picture]
@@ -669,7 +670,7 @@ async function syncGoogleProfile() {
     profiles.update({ id: userId, name: identity.displayName, username: identity.username, avatar: avatarUrl });
   } catch (error) {
     console.error('[auth] Google profile could not be synchronized', error);
-    toast(error.message || 'Your Google profile could not be saved. Please try again.');
+    toast(authErrorMessage(error));
   } finally {
     syncingGoogleProfiles.delete(userId);
     if (auth.googleAuthenticated && auth.userId !== userId) void syncGoogleProfile();

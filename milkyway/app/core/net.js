@@ -52,7 +52,15 @@ function locationHasOAuthCallback(address = location) {
   const query = new URLSearchParams(address.search);
   const hash = new URLSearchParams(String(address.hash || '').replace(/^#/, ''));
   return query.has('code') || query.has('error') || hash.has('access_token')
-    || hash.has('refresh_token') || hash.has('error');
+    || query.has('error_description') || hash.has('refresh_token') || hash.has('error') || hash.has('error_description');
+}
+
+function callbackErrorDetail(address = location) {
+  const query = new URLSearchParams(address.search);
+  const hash = new URLSearchParams(String(address.hash || '').replace(/^#/, ''));
+  const code = query.get('error') || hash.get('error') || '';
+  const message = query.get('error_description') || hash.get('error_description') || code;
+  return message ? { message, code } : null;
 }
 
 function nativeOAuthBridge() {
@@ -78,8 +86,10 @@ async function completeNativeOAuthCallback(value) {
     hasAccessToken: hash.has('access_token'),
     hasRefreshToken: hash.has('refresh_token'),
   });
-  if (query.has('error')) {
-    throw new Error(query.get('error_description') || query.get('error') || 'Google sign-in was not completed.');
+  const callbackError = query.get('error_description') || query.get('error')
+    || hash.get('error_description') || hash.get('error');
+  if (callbackError) {
+    throw Object.assign(new Error(callbackError), { code: query.get('error') || hash.get('error') || '' });
   }
 
   const sb = await supabase();
@@ -113,7 +123,7 @@ function receiveNativeOAuthCallback(value) {
   void completeNativeOAuthCallback(callbackUrl).catch(error => {
     console.error('[auth] Android auth callback could not be completed', error);
     dispatchEvent(new CustomEvent('mw:auth-callback-error', {
-      detail: { message: error?.message || 'Google sign-in could not be completed.' },
+      detail: { message: error?.message || '', code: error?.code || '', status: error?.status || 0 },
     }));
   });
   return true;
@@ -249,6 +259,11 @@ export function supabase() {
     });
     console.info('[auth] getSession starting', { origin: location.origin });
     return createdClient.auth.getSession().then(({ data, error }) => {
+      const callbackError = callbackErrorDetail();
+      if (callbackError) {
+        console.warn('[auth] callback returned an error', callbackError);
+        dispatchEvent(new CustomEvent('mw:auth-callback-error', { detail: callbackError }));
+      }
       if (error) {
         console.error('[auth] getSession failed', error);
         return createdClient;
@@ -271,6 +286,12 @@ export function passwordRecoveryRedirectTo() {
   return bridge
     ? `${NATIVE_OAUTH_CALLBACK}?flow=recovery`
     : new URL('/milkyway/?flow=recovery', location.origin).href;
+}
+
+export function authCallbackRedirectTo() {
+  return nativeOAuthBridge()
+    ? NATIVE_OAUTH_CALLBACK
+    : new URL('/milkyway/', location.origin).href;
 }
 
 export async function beginGoogleOAuth() {
