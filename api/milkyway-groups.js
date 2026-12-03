@@ -37,9 +37,9 @@ async function groupAuthorization(ctx, group) {
 
 async function listGroupMemberships(ctx) {
   const filters = `user_id=${eq(ctx.user.id)}&limit=500`;
-  const optionalColumns = new Set(['avatar_url', 'join_mode', 'created_by']);
+  const optionalColumns = new Set(['caption', 'avatar_url', 'join_mode', 'created_by']);
   while (true) {
-    const groupColumns = ['id', 'name', 'caption', ...optionalColumns, 'created_at'];
+    const groupColumns = ['id', 'name', ...optionalColumns, 'created_at'];
     const select = `role,join_status,joined_at,mw_dm_groups(${groupColumns.join(',')})`;
     try {
       return await ctx.rest(`mw_dm_group_members?select=${select}&${filters}`);
@@ -53,9 +53,9 @@ async function listGroupMemberships(ctx) {
 }
 
 async function listCreatedGroups(ctx) {
-  const optionalColumns = new Set(['avatar_url', 'join_mode']);
+  const optionalColumns = new Set(['caption', 'avatar_url', 'join_mode']);
   while (true) {
-    const columns = ['id', 'name', 'caption', ...optionalColumns, 'created_by', 'created_at'];
+    const columns = ['id', 'name', ...optionalColumns, 'created_by', 'created_at'];
     try {
       return await ctx.rest(`mw_dm_groups?select=${columns.join(',')}&created_by=${eq(ctx.user.id)}&order=created_at.desc&limit=500`);
     } catch (error) {
@@ -63,6 +63,36 @@ async function listCreatedGroups(ctx) {
       if (!missing) throw error;
       optionalColumns.delete(missing);
       console.warn(`[groups] mw_dm_groups.${missing} is unavailable; loading created groups without it`);
+    }
+  }
+}
+
+async function loadGroup(ctx, id) {
+  const optionalColumns = new Set(['caption', 'description']);
+  while (true) {
+    const columns = ['id', 'name', ...optionalColumns, 'avatar_url', 'join_mode', 'members_can_invite', 'created_by', 'created_at'];
+    try {
+      return await ctx.rest(`mw_dm_groups?select=${columns.join(',')}&id=${eq(id)}&limit=1`);
+    } catch (error) {
+      const missing = [...optionalColumns].find(column => missingGroupColumn(error, column));
+      if (!missing) throw error;
+      optionalColumns.delete(missing);
+      console.warn(`[groups] mw_dm_groups.${missing} is unavailable; loading group without it`);
+    }
+  }
+}
+
+async function discoverGroups(ctx, filter) {
+  const optionalColumns = new Set(['caption']);
+  while (true) {
+    const columns = ['id', 'name', ...optionalColumns, 'avatar_url', 'join_mode', 'created_at'];
+    try {
+      return await ctx.rest(`mw_dm_groups?select=${columns.join(',')}&join_mode=in.(open,request_approval)${filter}&order=created_at.desc&limit=50`);
+    } catch (error) {
+      const missing = [...optionalColumns].find(column => missingGroupColumn(error, column));
+      if (!missing) throw error;
+      optionalColumns.delete(missing);
+      console.warn(`[groups] mw_dm_groups.${missing} is unavailable; discovering groups without it`);
     }
   }
 }
@@ -98,14 +128,14 @@ export default route({
   discover: async ({ ctx, query }) => {
     const search = text(query.q, 50).replace(/[%*,()"\\]/g, '');
     const filter = search ? `&name=ilike.${encodeURIComponent(`*${search}*`)}` : '';
-    const rows = await ctx.rest(`mw_dm_groups?select=id,name,caption,avatar_url,join_mode,created_at&join_mode=in.(open,request_approval)${filter}&order=created_at.desc&limit=50`);
-    return { groups: rows || [] };
+    const rows = await discoverGroups(ctx, filter);
+    return { groups: (rows || []).map(group => ({ ...group, caption: group.caption || '' })) };
   },
 
   group: async ({ ctx, query, body }) => {
     const id = groupId(body, query);
     const [groups, members, blocked] = await Promise.all([
-      ctx.rest(`mw_dm_groups?select=id,name,caption,description,avatar_url,join_mode,members_can_invite,created_by,created_at&id=${eq(id)}&limit=1`),
+      loadGroup(ctx, id),
       ctx.rest(`mw_dm_group_members?select=user_id,role,join_status,joined_at,invited_by&group_id=${eq(id)}&order=joined_at.asc&limit=500`),
       ctx.rest(`mw_dm_group_blocks?select=user_id,created_at&group_id=${eq(id)}&limit=500`).catch(error => {
         if (error.status === 403) return [];
@@ -138,8 +168,9 @@ export default route({
       p_members_can_invite: body.membersCanInvite !== false,
       p_members: uuidList(body.members),
     });
-    const groups = await ctx.rest(`mw_dm_groups?select=id,name,caption,description,avatar_url,join_mode,members_can_invite,created_by,created_at&id=${eq(id)}&limit=1`);
-    return { group: { ...(groups?.[0] || { id, name: groupName(body.name) }), role: 'admin' } };
+    const groups = await loadGroup(ctx, id);
+    const group = groups?.[0] || { id, name: groupName(body.name) };
+    return { group: { ...group, caption: group.caption || '', description: group.description || '', role: 'admin' } };
   },
 
   update: async ({ ctx, body, query }) => {

@@ -338,6 +338,7 @@ test('Nova and profile taps route to an open profile sheet for IDs and handles',
 
 test('group management schema and UI implement guarded joins, invitations and co-admin tools', () => {
   const migration = readFileSync(new URL('../supabase/migrations/20261207_milkyway_dm_group_management.sql', import.meta.url), 'utf8');
+  const reliabilityMigration = readFileSync(new URL('../supabase/migrations/20261219_milkyway_dm_privacy_calls_groups.sql', import.meta.url), 'utf8');
   const api = readFileSync(new URL('../api/milkyway-groups.js', import.meta.url), 'utf8');
   const inbox = readFileSync(new URL('../milkyway/app/ui/inbox-view.js', import.meta.url), 'utf8');
   const view = readFileSync(new URL('../milkyway/app/ui/group-view.js', import.meta.url), 'utf8');
@@ -346,6 +347,7 @@ test('group management schema and UI implement guarded joins, invitations and co
   const approvalMigration = readFileSync(new URL('../supabase/migrations/20261211_milkyway_group_approved_owner.sql', import.meta.url), 'utf8');
   const moderationMigration = readFileSync(new URL('../supabase/migrations/20261212_milkyway_group_message_moderation.sql', import.meta.url), 'utf8');
   const repair = readFileSync(new URL('../supabase/milkyway-schema-repair.sql', import.meta.url), 'utf8');
+  const bootstrap = readFileSync(new URL('../supabase/milkyway-new-project-bootstrap.sql', import.meta.url), 'utf8');
   assert.match(migration, /join_mode in \('open', 'request_approval', 'invite_only'\)/);
   assert.match(migration, /add column if not exists avatar_url text not null default ''/);
   assert.match(migration, /add column if not exists join_mode text not null default 'invite_only'/);
@@ -368,8 +370,11 @@ test('group management schema and UI implement guarded joins, invitations and co
   assert.match(view, /sendGroupMessage/);
   assert.match(data, /mw_dm_group_messages/);
   assert.match(api, /missingGroupColumn/);
-  assert.match(api, /\['id', 'name', 'caption', \.\.\.optionalColumns, 'created_at'\]/);
+  assert.match(api, /\['id', 'name', \.\.\.optionalColumns, 'created_at'\]/);
   assert.match(api, /optionalColumns\.delete\(missing\)/);
+  assert.match(api, /async function loadGroup/);
+  assert.match(reliabilityMigration, /add column if not exists caption text not null default ''/i);
+  assert.match(reliabilityMigration, /add column if not exists description text not null default ''/i);
   assert.match(api, /created_by: group\.created_by/);
   assert.match(api, /listCreatedGroups/);
   assert.match(inbox, /isActiveGroupMember\(group\)/);
@@ -396,6 +401,9 @@ test('group management schema and UI implement guarded joins, invitations and co
   assert.match(repair, /supabase\/migrations\/20261212_milkyway_group_message_moderation\.sql/);
   assert.match(repair, /supabase\/migrations\/20261211_milkyway_group_approved_owner\.sql/);
   assert.match(repair, /Only group admins or the creator can delete the group/);
+  assert.match(repair, /supabase\/migrations\/20261219_milkyway_dm_privacy_calls_groups\.sql/);
+  assert.match(bootstrap, /supabase\/migrations\/20261219_milkyway_dm_privacy_calls_groups\.sql/);
+  assert.equal(bootstrap, repair);
 });
 
 test('DM media notes include private one-view storage and recording controls', () => {
@@ -724,11 +732,26 @@ test('group list keeps Walkie-Talkie conversations available when newer group co
           message: 'column mw_dm_groups_1.join_mode does not exist',
         }), { status: 400, headers: { 'Content-Type': 'application/json' } });
       }
+      if (url.includes('caption')) {
+        return new Response(JSON.stringify({
+          code: '42703',
+          message: 'column mw_dm_groups_1.caption does not exist',
+        }), { status: 400, headers: { 'Content-Type': 'application/json' } });
+      }
       return new Response(JSON.stringify([{
         role: 'member',
         join_status: 'active',
         mw_dm_groups: { id: P(97), name: 'Community', caption: '' },
       }]), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    if (url.includes('/rest/v1/mw_dm_groups?')) {
+      if (url.includes('caption')) {
+        return new Response(JSON.stringify({
+          code: '42703',
+          message: 'column mw_dm_groups.caption does not exist',
+        }), { status: 400, headers: { 'Content-Type': 'application/json' } });
+      }
+      return new Response('[]', { status: 200, headers: { 'Content-Type': 'application/json' } });
     }
     throw new Error(`Unexpected request: ${url}`);
   };
@@ -740,13 +763,17 @@ test('group list keeps Walkie-Talkie conversations available when newer group co
     const result = await response.json();
     assert.equal(result.groups[0].name, 'Community');
     assert.equal(result.groups[0].avatar_url, '');
-    assert.equal(result.groups[0].join_mode, 'open');
+    assert.equal(result.groups[0].join_mode, 'invite_only');
     const groupQueries = urls.filter(url => url.includes('/rest/v1/mw_dm_group_members?'));
-    assert.equal(groupQueries.length, 3);
+    assert.equal(groupQueries.length, 4);
     assert.match(groupQueries[0], /avatar_url/);
     assert.match(groupQueries[1], /join_mode/);
-    assert.doesNotMatch(groupQueries[1], /avatar_url/);
-    assert.doesNotMatch(groupQueries[2], /avatar_url|join_mode/);
+    assert.match(groupQueries[2], /caption/);
+    assert.doesNotMatch(groupQueries[3], /caption|avatar_url|join_mode/);
+    const createdGroupQueries = urls.filter(url => url.includes('/rest/v1/mw_dm_groups?'));
+    assert.equal(createdGroupQueries.length, 2);
+    assert.match(createdGroupQueries[0], /caption/);
+    assert.doesNotMatch(createdGroupQueries[1], /caption/);
   } finally { globalThis.fetch = originalFetch; }
 });
 
@@ -1118,6 +1145,58 @@ test('DM call schema migration repairs call columns and reloads PostgREST schema
   assert.match(migration, /status set not null/i);
   assert.match(migration, /mw_dm_calls_incoming_idx/);
   assert.match(migration, /notify pgrst, 'reload schema'/i);
+});
+
+test('DM privacy defaults missing profiles safely and call RLS is participant-scoped', () => {
+  const migration = readFileSync(new URL('../supabase/migrations/20261219_milkyway_dm_privacy_calls_groups.sql', import.meta.url), 'utf8');
+  assert.match(migration, /coalesce\(\(\s*select to_jsonb\(profile\)->>'allow_messages'[\s\S]*?\), 'everyone'\)/);
+  assert.match(migration, /profile\.id = sender[\s\S]*?is_banned/);
+  assert.match(migration, /block\.blocker_id = sender[\s\S]*?block\.blocked_id = receiver/);
+  assert.match(migration, /alter table public\.mw_dm_calls enable row level security/i);
+  assert.match(migration, /for insert to authenticated\s+with check \(caller_id = auth\.uid\(\) and callee_id <> auth\.uid\(\)\)/i);
+  assert.match(migration, /for select to authenticated\s+using \(caller_id = auth\.uid\(\) or callee_id = auth\.uid\(\)\)/i);
+  assert.match(migration, /for update to authenticated\s+using \(caller_id = auth\.uid\(\) or callee_id = auth\.uid\(\)\)/i);
+  assert.match(migration, /grant update \(status, answer, ended_at\) on public\.mw_dm_calls to authenticated/i);
+});
+
+test('DM call start writes the verified session user as caller', async () => {
+  const originalFetch = globalThis.fetch;
+  const callId = P(123);
+  let inserted;
+  globalThis.fetch = async (input, init = {}) => {
+    const url = String(input);
+    if (url.endsWith('/auth/v1/user')) return new Response(JSON.stringify({ id: A }), { status: 200 });
+    if (url.includes('/rest/v1/mw_dm_calls')) {
+      if (init.method === 'POST') {
+        inserted = {
+          body: JSON.parse(init.body),
+          authorization: new Headers(init.headers).get('Authorization'),
+        };
+        return new Response(JSON.stringify([{
+          id: callId, caller_id: A, callee_id: B, status: 'ringing',
+          offer: { mode: 'audio' }, created_at: new Date().toISOString(),
+        }]), { status: 201 });
+      }
+      return new Response('[]', { status: 200 });
+    }
+    if (url.includes('/realtime/v1/api/broadcast')) return new Response('{}', { status: 200 });
+    throw new Error(`Unexpected DM call start request: ${url}`);
+  };
+  try {
+    const response = await runApi('milkyway-call', new Request('https://www.masiyatunda.com/api/milkyway-call?action=start', {
+      method: 'POST',
+      headers: { authorization: 'Bearer verified-session', apikey: 'test-public-key', 'content-type': 'application/json' },
+      body: JSON.stringify({ callee: B, callType: 'audio' }),
+    }), {
+      LIVEKIT_URL: 'wss://binding-live.example.test',
+      LIVEKIT_API_KEY: 'binding-key',
+      LIVEKIT_API_SECRET: 'binding-secret',
+    });
+    assert.equal(response.status, 200);
+    assert.equal(inserted.body.caller_id, A);
+    assert.equal(inserted.body.callee_id, B);
+    assert.equal(inserted.authorization, 'Bearer verified-session');
+  } finally { globalThis.fetch = originalFetch; }
 });
 
 test('LIVE room member updated_at is selected, repaired, and reloaded into PostgREST cache', () => {
