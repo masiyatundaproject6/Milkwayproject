@@ -453,7 +453,7 @@ export class AuthSheet {
             message.textContent = '';
             confirmationNotice.textContent = t('confirmEmailSent');
             confirmationNotice.hidden = false;
-            emailActionSheet.open({ email: submittedEmail, kind: emailActionKind });
+            emailActionSheet.open({ email: submittedEmail, kind: 'confirm' });
             return;
           }
           message.textContent = '';

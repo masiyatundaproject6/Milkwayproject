@@ -168,7 +168,7 @@ test('all Supabase browser clients use the same persistent auth storage settings
   }
 });
 
-test('email confirmation stays separate while password recovery opens an in-app form', () => {
+test('email confirmation opens instructions and password recovery opens an in-app form', () => {
   const auth = readFileSync(new URL('../milkyway/app/ui/auth-sheet.js', import.meta.url), 'utf8');
   const emailSheet = readFileSync(new URL('../milkyway/app/ui/email-action-sheet.js', import.meta.url), 'utf8');
   const settings = readFileSync(new URL('../milkyway/app/ui/settings-view.js', import.meta.url), 'utf8');
@@ -180,6 +180,8 @@ test('email confirmation stays separate while password recovery opens an in-app 
   assert.match(auth, /class: 'auth-message auth-confirmation-notice', type: 'button', hidden: true/);
   assert.match(auth, /confirmationNotice\.addEventListener\('click', \(\) => \{[\s\S]*emailActionSheet\.open/);
   assert.match(auth, /emailActionSheet\.open\(\{ email: submittedEmail, kind: 'confirm' \}\)/);
+  assert.match(auth, /if \(mode === 'signup' && !data\.session\) \{[\s\S]*emailActionSheet\.open\(\{ email: submittedEmail, kind: 'confirm' \}\)/);
+  assert.doesNotMatch(auth, /emailActionKind/);
   assert.match(auth, /resetPasswordForEmail\(submittedEmail,[\s\S]*passwordRecoveryRedirectTo\(\)/);
   assert.match(auth, /signInWithOtp\(\{[\s\S]*emailRedirectTo: authCallbackRedirectTo\(\), shouldCreateUser: false/);
   assert.match(auth, /emailActionSheet\.open\(\{ email: submittedEmail, kind: 'magic' \}\)/);
@@ -1890,13 +1892,20 @@ test('homepage APK download is a native static-file link', () => {
   assert.match(server, /'Content-Type': 'application\/vnd\.android\.package-archive'/);
 });
 
-test('mobile homepage keeps its content and shows a direct APK download button', () => {
+test('homepage navigation contains site links, language selection, and app downloads', () => {
   const homepage = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
   const serviceWorker = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
+  const menu = /<ul class="links" id="navLinks"[^>]*>([\s\S]*?)<\/ul>/.exec(homepage)?.[1] || '';
   assert.doesNotMatch(homepage, /location\.replace\('\/milkyway\//);
-  assert.match(homepage, /class="mobile-apk-download" href="\/MilkyWay\.apk" download="MilkyWay\.apk" type="application\/vnd\.android\.package-archive"/);
-  assert.match(homepage, /Download Android App \(APK\)/);
-  assert.match(homepage, /@media \(max-width: 767px\)[\s\S]*?\.mobile-apk-download\s*\{[^}]*position: fixed/);
+  assert.ok(menu, 'the main navigation menu exists');
+  for (const item of ['navHome', 'navServices', 'navProjects', 'navAbout', 'navLeadership', 'navNews', 'navArts', 'navMedia', 'navRequest', 'navContact', 'navApp']) {
+    assert.ok(menu.includes(`data-i18n="${item}"`), `${item} is inside the menu`);
+  }
+  assert.match(menu, /id="languageSelect"/);
+  assert.match(menu, /id="appOpen" href="\/milkyway\/"/);
+  assert.match(menu, /id="appDownload" href="\/MilkyWay\.apk" download="MilkyWay\.apk"/);
+  assert.doesNotMatch(homepage, /mobile-apk-download/);
+  assert.match(homepage, /\.links \{ max-height: calc\(100vh - 100px\); overflow-y: auto/);
   assert.match(serviceWorker, /version: 'v14'/);
 });
 

@@ -52,7 +52,6 @@ section, header, footer, main, .nav, .hero, .ticker { width:100%; max-width:100%
 .tools { min-width:0; flex-shrink:1; }
 
 header { position: sticky; top: 0; z-index: 1000; background: rgba(5, 19, 41, 0.95); border-bottom: 2px solid var(--gold); backdrop-filter: blur(10px); }
-.mobile-apk-download { display: none; }
 .nav { position:relative; max-width: 1250px; margin: auto; display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 12px 20px; }
 .brand { display: flex; align-items: center; gap: 12px; color: #fff; text-decoration: none; font-weight: 800; font-size: 1.1rem; }
 .brand img { width: 48px; height: 48px; object-fit: contain; }
@@ -109,17 +108,6 @@ header { position: sticky; top: 0; z-index: 1000; background: rgba(5, 19, 41, 0.
 @media (max-width: 560px){ .app-dl span { display: none; } .app-dl { padding: 0 8px; } }
 @media (max-width: 440px){ .app-combo .app-btn .app-label { display: none; } .v3-lang { max-width: 74px; } }
 @media (max-width: 700px){ .app-btn { padding: 6px 10px; gap: 6px; min-width: 122px; } .app-btn img { width: 25px; height: 25px; flex: 0 0 25px; } .app-btn .app-label { font-size: 12px; display:inline-block; } }
-@media (max-width: 767px) {
-  .mobile-apk-download {
-    position: fixed; z-index: 2000; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom)); transform: translateX(-50%);
-    display: inline-flex; align-items: center; justify-content: center; gap: 9px; width: max-content; max-width: calc(100vw - 28px);
-    min-height: 52px; padding: 0 20px; border: 1px solid rgba(255,255,255,.55); border-radius: 999px;
-    background: linear-gradient(110deg, #00d2ff, #d4af37 85%); color: #051329; box-shadow: 0 8px 28px rgba(0,0,0,.4), 0 0 18px rgba(0,210,255,.32);
-    font-size: 14px; font-weight: 900; text-decoration: none; white-space: nowrap;
-  }
-  .mobile-apk-download svg { width: 20px; height: 20px; flex: none; }
-  .mobile-apk-download:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
-}
 .menu {
   display: inline-flex;
   align-items: center;
@@ -139,6 +127,11 @@ header { position: sticky; top: 0; z-index: 1000; background: rgba(5, 19, 41, 0.
 .menu:hover, .menu[aria-expanded="true"] { background: var(--gold); color: var(--navy); }
 .menu-icon { font-size: 18px; line-height: 1; }
 .menu-label { line-height: 1; }
+.links { max-height: calc(100vh - 100px); overflow-y: auto; overscroll-behavior: contain; }
+.links .v3-lang { width: 100%; max-width: none; min-height: 44px; margin: 4px 0; }
+.links .app-combo { width: 100%; }
+.links .app-combo .app-btn { flex: 1; min-width: 0; justify-content: flex-start; }
+.links .app-combo .app-btn .app-label, .links .app-combo .app-dl span { display: inline-block; }
 
 .hero { min-height: 85vh; position: relative; display: grid; place-items: center; text-align: center; color: #fff; background: url('/img/hero-placeholder.webp') center/cover no-repeat; overflow: hidden; }
 .hero-overlay { position: absolute; inset: 0; background: radial-gradient(circle at center, rgba(11,59,128,0.25) 0%, rgba(3,10,23,0.88) 100%); }
@@ -335,22 +328,17 @@ footer { background: #01040a; color: var(--muted); text-align: center; padding: 
       <li><a href="media.html" data-i18n="navMedia">Media</a></li>
       <li><a href="#request" data-i18n="navRequest">Request Service</a></li>
       <li><a href="#contact" data-i18n="navContact">Contact</a></li>
-      <li><a href="/milkyway/" data-i18n="navApp">MilkyWay App</a></li>
-    </ul>
-    <div class="tools">
-      <select id="languageSelect" class="v3-lang" aria-label="Language">
+      <li class="nav-language"><select id="languageSelect" class="v3-lang" aria-label="Language">
         <option value="en">English</option>
         <option value="sw">Kiswahili</option>
-      </select>
-      <span class="app-combo"><a class="app-btn" id="appOpen" href="/milkyway/" aria-label="Open MilkyWay App" title="Open MilkyWay App"><img src="/milkyway/icon-192.png" alt="MilkyWay App logo"><span class="app-label" data-i18n="appBtn">MilkyWay App</span></a><a class="app-dl" id="appDownload" href="/MilkyWay.apk" download="MilkyWay.apk" type="application/vnd.android.package-archive" aria-label="Download the MilkyWay Android app (APK)" title="Download the MilkyWay Android app (APK)"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path fill="currentColor" d="M12 3a1 1 0 0 1 1 1v8.6l2.8-2.8a1 1 0 1 1 1.4 1.4l-4.5 4.5a1 1 0 0 1-1.4 0l-4.5-4.5a1 1 0 1 1 1.4-1.4l2.8 2.8V4a1 1 0 0 1 1-1zM5 18a1 1 0 0 1 1 1v.5h12V19a1 1 0 1 1 2 0v1.5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V19a1 1 0 0 1 1-1z"/></svg><span data-i18n="appDownload">APK</span></a></span>
+      </select></li>
+      <li class="nav-app"><span class="app-combo"><a class="app-btn" id="appOpen" href="/milkyway/" aria-label="Open MilkyWay App" title="Open MilkyWay App"><img src="/milkyway/icon-192.png" alt=""><span class="app-label" data-i18n="navApp">MilkyWay App</span></a><a class="app-dl" id="appDownload" href="/MilkyWay.apk" download="MilkyWay.apk" type="application/vnd.android.package-archive" aria-label="Download the MilkyWay Android app (APK)" title="Download the MilkyWay Android app (APK)"><span aria-hidden="true">↓</span><span data-i18n="appDownload">APK</span></a></span></li>
+    </ul>
+    <div class="tools">
       <button class="admin-btn" id="adminOpen" data-i18n="adminBtn">Admin</button>
     </div>
   </nav>
 </header>
-<a class="mobile-apk-download" href="/MilkyWay.apk" download="MilkyWay.apk" type="application/vnd.android.package-archive" aria-label="Download Android App (APK)">
-  <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 3a1 1 0 0 1 1 1v8.6l2.8-2.8a1 1 0 1 1 1.4 1.4l-4.5 4.5a1 1 0 0 1-1.4 0l-4.5-4.5a1 1 0 1 1 1.4-1.4l2.8 2.8V4a1 1 0 0 1 1-1zM5 18a1 1 0 0 1 1 1v.5h12V19a1 1 0 1 1 2 0v1.5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V19a1 1 0 0 1 1-1z"/></svg>
-  <span>Download Android App (APK)</span>
-</a>
 
 <main>
   <section id="home" class="hero">
