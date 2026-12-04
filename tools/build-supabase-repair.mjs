@@ -14,7 +14,7 @@
 //   4. runs all migrations in order (their own begin/commit removed),
 //   5. locks direct messages away from the anonymous role and reloads the PostgREST schema cache.
 //
-// Usage: node tools/build-supabase-repair.mjs   → paste supabase/milkyway-schema-repair.sql into the Supabase SQL editor.
+// Usage: node tools/build-supabase-repair.mjs   → paste the generated repair or bootstrap SQL into Supabase.
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -178,6 +178,11 @@ for (const [table, { columns, keys }] of tables) {
   for (const cols of keys) add(`select public.mw_repair_key(${quote(table)}, array[${cols.map(quote).join(', ')}]);`);
 }
 add(
+  '-- The live-session table is provisioned separately from this migration set.',
+  "select public.mw_repair_add('mw_video_live_sessions', 'host_name', 'text', 'text');",
+  "select public.mw_repair_add('mw_video_live_sessions', 'is_live', 'boolean', 'boolean');",
+);
+add(
   '',
   '-- ---------------------------------------------------------------------------------------------------------------',
   '-- 3. Carry legacy data over and stop legacy NOT NULL columns from blocking new rows',
@@ -223,5 +228,8 @@ add(
 );
 
 const target = join(root, 'supabase', 'milkyway-schema-repair.sql');
-writeFileSync(target, out.join('\n'));
-console.log(`Wrote ${target} (${tables.size} tables, ${files.length} migrations).`);
+const bootstrapTarget = join(root, 'supabase', 'milkyway-new-project-bootstrap.sql');
+const sql = out.join('\n');
+writeFileSync(target, sql);
+writeFileSync(bootstrapTarget, sql);
+console.log(`Wrote ${target} and ${bootstrapTarget} (${tables.size} tables, ${files.length} migrations).`);

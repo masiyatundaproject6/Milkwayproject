@@ -2904,6 +2904,7 @@ test('online presence never substitutes for an active LIVE session', () => {
   const main = readFileSync(new URL('../milkyway/app/main.js', import.meta.url), 'utf8');
   const profile = readFileSync(new URL('../milkyway/app/ui/profile-view.js', import.meta.url), 'utf8');
   const connections = readFileSync(new URL('../milkyway/app/ui/followers-view.js', import.meta.url), 'utf8');
+  const liveData = readFileSync(new URL('../milkyway/app/data/live.js', import.meta.url), 'utf8');
   const inbox = readFileSync(new URL('../milkyway/app/ui/inbox-view.js', import.meta.url), 'utf8');
 
   assert.match(main, /profileView\(\)\.then\(view => view\.open\(profile, options\)\)\.catch/);
@@ -2911,12 +2912,50 @@ test('online presence never substitutes for an active LIVE session', () => {
   assert.match(profile, /profile-online-status/);
   assert.match(profile, /presence\?\.isOnline === 'function'/);
   assert.match(connections, /presence\?\.isOnline === 'function'/);
-  assert.match(connections, /select\('host_id,room_name,is_live'\)/);
-  assert.match(connections, /\.filter\(row => row\?\.is_live === true\)/);
+  assert.match(connections, /select\('host_id,room_name,is_live'\)\.eq\('is_live', true\)/);
+  assert.match(connections, /withLiveStatusFallback/);
+  assert.match(connections, /\.filter\(isLiveSession\)/);
+  assert.match(liveData, /row\?\.is_live[\s\S]*row\?\.status[\s\S]*=== 'live'/);
   assert.match(connections, /this\.liveRooms\?\.get\?\.\(id\)/);
   assert.doesNotMatch(connections, /new Map\(saved\.liveRooms/);
   assert.match(connections, /liveRoom \? h\('span', \{ class: 'connection-live-badge' \}, 'LIVE'\)/);
   assert.match(inbox, /presence\.isOnline\(this\.peer\.id\) \? t\('online'\)/);
+});
+
+test('live session reads and writes tolerate missing columns and status-based schemas', () => {
+  const liveData = readFileSync(new URL('../milkyway/app/data/live.js', import.meta.url), 'utf8');
+  const studio = readFileSync(new URL('../milkyway/app/ui/studio-view.js', import.meta.url), 'utf8');
+  const roomApi = readFileSync(new URL('../api/milkyway-live-room.js', import.meta.url), 'utf8');
+  const tokenApi = readFileSync(new URL('../api/milkyway-livekit-token.js', import.meta.url), 'utf8');
+  const accountApi = readFileSync(new URL('../api/milkyway-account.js', import.meta.url), 'utf8');
+  const edge = readFileSync(new URL('../supabase/functions/_shared/milkyway-token.ts', import.meta.url), 'utf8');
+  const migration = readFileSync(new URL('../supabase/migrations/20261104_milkyway_live_session_schema_compat.sql', import.meta.url), 'utf8');
+  const generator = readFileSync(new URL('../tools/build-supabase-repair.mjs', import.meta.url), 'utf8');
+  const repair = readFileSync(new URL('../supabase/milkyway-schema-repair.sql', import.meta.url), 'utf8');
+  const bootstrap = readFileSync(new URL('../supabase/milkyway-new-project-bootstrap.sql', import.meta.url), 'utf8');
+
+  assert.match(liveData, /isMissingColumn\(error, 'host_name'\)/);
+  assert.match(liveData, /body\.status = body\.is_live \? 'live' : 'ended'/);
+  assert.match(liveData, /profile\?\.name \|\| profile\?\.username \|\| 'MilkyWay'/);
+  assert.match(studio, /withLiveStatusFallback/);
+  assert.match(roomApi, /select=id,host_id,title,scope,is_live/);
+  assert.match(roomApi, /select=id,host_id,title,scope,status/);
+  assert.match(tokenApi, /select=host_id,scope,status/);
+  assert.match(accountApi, /status=eq\.live/);
+  assert.match(edge, /status=eq\.live/);
+  assert.doesNotMatch(edge, /select=[^'`]*host_name/);
+  assert.match(migration, /add column if not exists host_name text/);
+  assert.match(migration, /add column if not exists is_live boolean/);
+  assert.match(migration, /lower\(status::text\) = ''live''/);
+  assert.match(migration, /alter column is_live set not null/);
+  assert.match(migration, /notify pgrst, 'reload schema'/);
+  assert.match(generator, /mw_repair_add\('mw_video_live_sessions', 'host_name'/);
+  assert.match(generator, /mw_repair_add\('mw_video_live_sessions', 'is_live'/);
+  assert.match(generator, /writeFileSync\(bootstrapTarget, sql\)/);
+  assert.match(repair, /mw_repair_add\('mw_video_live_sessions', 'host_name'/);
+  assert.match(bootstrap, /mw_repair_add\('mw_video_live_sessions', 'is_live'/);
+  assert.match(repair, /-- supabase\/migrations\/20261104_milkyway_live_session_schema_compat\.sql/);
+  assert.match(bootstrap, /-- supabase\/migrations\/20261104_milkyway_live_session_schema_compat\.sql/);
 });
 
 test('Orbit, Nova and Connections horizontal shortcuts use axis-locked captured gestures', () => {

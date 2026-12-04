@@ -1,4 +1,4 @@
-import { route, ApiError, requireUuid, isUuid, isMissingSchema } from './_lib/supa.js';
+import { route, ApiError, requireUuid, isUuid, isMissingColumn, isMissingSchema } from './_lib/supa.js';
 import { LIVE_DEFAULTS as DEFAULTS, loadLiveSettings as loadSettings } from './_lib/live-policy.js';
 import { livekit, livekitConfigured, retryRoomCleanups, closeRoom, CAMERA, MIC } from './_lib/livekit.js';
 
@@ -74,7 +74,14 @@ async function whoAmI(ctx) {
 async function loadRoom(ctx, body) {
   const roomName = typeof body.room === 'string' ? body.room : typeof body.roomName === 'string' ? body.roomName : '';
   if (!ROOM.test(roomName)) throw new ApiError(400, 'Invalid Live room.');
-  const [record] = await ctx.rest(`mw_video_live_sessions?room_name=eq.${encodeURIComponent(roomName)}&select=id,host_id,is_live,title,scope&limit=1`) || [];
+  let record;
+  try {
+    [record] = await ctx.rest(`mw_video_live_sessions?room_name=eq.${encodeURIComponent(roomName)}&select=id,host_id,title,scope,is_live&limit=1`) || [];
+  } catch (error) {
+    if (!isMissingColumn(error, 'is_live')) throw error;
+    [record] = await ctx.rest(`mw_video_live_sessions?room_name=eq.${encodeURIComponent(roomName)}&select=id,host_id,title,scope,status&limit=1`) || [];
+    if (record) record.is_live = String(record.status || '').toLowerCase() === 'live';
+  }
   if (!record) throw new ApiError(404, 'This Live session is no longer available.');
   const host = record.host_id === ctx.user.id;
   if (!host) {
@@ -432,7 +439,14 @@ async function handle({ ctx, body, method }) {
   }
 
   if (action === 'end') {
-    await ctx.rest(`mw_video_live_sessions?id=eq.${room.record.id}`, { method: 'PATCH', body: { is_live: false, ended_at: new Date().toISOString() } });
+    const path = `mw_video_live_sessions?id=eq.${room.record.id}`;
+    const endedAt = new Date().toISOString();
+    try {
+      await ctx.rest(path, { method: 'PATCH', body: { is_live: false, ended_at: endedAt } });
+    } catch (error) {
+      if (!isMissingColumn(error, 'is_live')) throw error;
+      await ctx.rest(path, { method: 'PATCH', body: { status: 'ended', ended_at: endedAt } });
+    }
     const closed = await closeRoom(ctx, room.roomName);
     return { ok: true, cleanupPending: !closed };
   }
@@ -442,15 +456,21 @@ async function handle({ ctx, body, method }) {
 
 // Lives directory: sessions marked live whose LiveKit room is really running (a host whose app closed without
 // ending leaves a row behind; those are hidden instead of showing a room nobody can connect to).
-const LIVE_SELECT = 'id,room_name,host_id,host_name,title,scope,is_live,started_at';
+const LIVE_SELECT = 'id,room_name,host_id,title,scope,is_live,started_at';
+const LIVE_STATUS_SELECT = 'id,room_name,host_id,title,scope,status,started_at';
 const STARTING_MS = 90_000;
 async function lives({ ctx }) {
   let rows;
   try {
     rows = await ctx.rest(`mw_video_live_sessions?is_live=eq.true&select=${LIVE_SELECT}&order=started_at.desc&limit=60`);
   } catch (error) {
-    if (isMissingSchema(error) && /mw_video_live_sessions/i.test(String(error?.message || ''))) return { sessions: [], verified: false };
-    throw error;
+    if (isMissingColumn(error, 'is_live')) {
+      rows = await ctx.rest(`mw_video_live_sessions?status=eq.live&select=${LIVE_STATUS_SELECT}&order=started_at.desc&limit=60`);
+      rows = (Array.isArray(rows) ? rows : []).map(row => ({ ...row, is_live: row.status === 'live' }));
+    } else {
+      if (isMissingSchema(error) && /mw_video_live_sessions/i.test(String(error?.message || ''))) return { sessions: [], verified: false };
+      throw error;
+    }
   }
   rows = Array.isArray(rows) ? rows : [];
   const named = rows.filter(row => ROOM.test(row.room_name || ''));

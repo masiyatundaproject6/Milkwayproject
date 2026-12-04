@@ -1,6 +1,7 @@
 import { config } from '../config.js';
 import { t } from '../core/i18n.js';
 import { api, auth, isMissingTable, supabase } from '../core/net.js';
+import { isLiveSession, withLiveStatusFallback } from '../data/live.js';
 import { actions } from '../data/feed.js';
 import { ago, count, formatDateTime, h, toast } from './dom.js';
 
@@ -77,8 +78,11 @@ export class StudioView {
       sb.from('mw_follows').select('follower_id', head).eq('following_id', auth.userId),
       sb.from('mw_follows').select('following_id', head).eq('follower_id', auth.userId),
       api(`${config.api.wallet}?action=wallet`, { timeout: 12000 }),
-      sb.from('mw_video_live_sessions').select('id,room_name,is_live,started_at,ended_at')
-        .eq('host_id', auth.userId).order('started_at', { ascending: false }).limit(30),
+      withLiveStatusFallback(
+        () => sb.from('mw_video_live_sessions').select('id,room_name,is_live,started_at,ended_at')
+          .eq('host_id', auth.userId).order('started_at', { ascending: false }).limit(30),
+        () => sb.from('mw_video_live_sessions').select('id,room_name,status,started_at,ended_at')
+          .eq('host_id', auth.userId).order('started_at', { ascending: false }).limit(30)),
     ]);
     for (const result of [postResult, followerResult, followingResult]) if (result.error) throw result.error;
     if (liveResult.error && !isMissingTable(liveResult.error, 'mw_video_live_sessions')) throw liveResult.error;
@@ -99,7 +103,7 @@ export class StudioView {
       views = viewResult.count || 0;
     }
     const live = Array.isArray(liveResult.data) ? liveResult.data : [];
-    const activeLive = live.find(item => item.is_live);
+    const activeLive = live.find(isLiveSession);
     let liveViewers = 0, liveGuests = 0;
     if (activeLive) {
       const [viewersResult, guestsResult] = await Promise.all([
@@ -234,9 +238,11 @@ export class StudioView {
 
   async #live(content) {
     const sb = await supabase();
-    const { data, error } = await sb.from('mw_video_live_sessions')
-      .select('id,title,room_name,is_live,started_at,ended_at')
-      .eq('host_id', auth.userId).order('started_at', { ascending: false }).limit(30);
+    const { data, error } = await withLiveStatusFallback(
+      () => sb.from('mw_video_live_sessions').select('id,title,room_name,is_live,started_at,ended_at')
+        .eq('host_id', auth.userId).order('started_at', { ascending: false }).limit(30),
+      () => sb.from('mw_video_live_sessions').select('id,title,room_name,status,started_at,ended_at')
+        .eq('host_id', auth.userId).order('started_at', { ascending: false }).limit(30));
     if (error && !isMissingTable(error, 'mw_video_live_sessions')) throw error;
     const sessions = Array.isArray(data) ? data : [];
     content.replaceChildren(
@@ -245,10 +251,10 @@ export class StudioView {
         h('button', { class: 'pill-btn hot', type: 'button', onclick: this.hooks.onGoLive }, t('goLive'))),
       sessions.length
         ? h('div', { class: 'mw-studio-post-list' }, ...sessions.map(session => h('div', { class: 'mw-studio-post' },
-          h('span', { class: `mw-studio-live-indicator${session.is_live ? ' active' : ''}` }, session.is_live ? 'LIVE' : '◉'),
+          h('span', { class: `mw-studio-live-indicator${isLiveSession(session) ? ' active' : ''}` }, isLiveSession(session) ? 'LIVE' : '◉'),
           h('div', { class: 'mw-studio-post-copy' },
             h('b', {}, session.title || t('studioUntitledLive')),
-            h('small', { class: 'muted' }, `${ago(session.started_at)} · ${session.is_live ? t('studioLiveNow') : t('studioLiveEnded')}`)),
+            h('small', { class: 'muted' }, `${ago(session.started_at)} · ${isLiveSession(session) ? t('studioLiveNow') : t('studioLiveEnded')}`)),
           h('span', { class: 'muted mw-studio-session-room' }, session.room_name))))
         : h('div', { class: 'mw-studio-note' }, h('b', {}, t('studioNoLivesYet')), h('p', { class: 'muted' }, t('studioLiveHint'))));
   }

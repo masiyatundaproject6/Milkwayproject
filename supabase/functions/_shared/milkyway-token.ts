@@ -46,14 +46,46 @@ export async function milkywayToken(request: Request) {
     const queryHeaders = { apikey: publishableKey, ...(authorization.startsWith('Bearer ') ? { Authorization: authorization } : {}) };
     const query = async (path: string) => {
       const response = await fetch(`${projectUrl}/${path}`, { headers: queryHeaders, signal: AbortSignal.timeout(10000) });
-      if (!response.ok) throw Object.assign(new Error('Account access denied'), { status: path === 'auth/v1/user' && [401, 403].includes(response.status) ? 401 : [401, 402, 403, 429].includes(response.status) ? response.status : 503 });
+      if (!response.ok) {
+        const failure = await response.json().catch(() => null);
+        throw Object.assign(new Error('Account access denied'), {
+          status: path === 'auth/v1/user' && [401, 403].includes(response.status) ? 401 : [401, 402, 403, 429].includes(response.status) ? response.status : 503,
+          code: failure?.code,
+          schemaMessage: [failure?.message, failure?.details, failure?.hint].filter(Boolean).join(' '),
+        });
+      }
       return response.json();
+    };
+    const isMissingLiveColumn = (error: { code?: string; schemaMessage?: string }, column: string) => {
+      const message = String(error.schemaMessage || '').toLowerCase();
+      return message.includes('mw_video_live_sessions') && message.includes(column)
+        && (['42703', 'PGRST204', 'PGRST100'].includes(String(error.code || ''))
+          || /schema cache|does not exist|could not find.*column/i.test(message));
+    };
+    const liveDirectory = async () => {
+      try {
+        return await query('rest/v1/mw_video_live_sessions?is_live=eq.true&select=id,room_name,host_id,title,scope,is_live,started_at&order=started_at.desc&limit=100');
+      } catch (error) {
+        if (!isMissingLiveColumn(error as { code?: string; schemaMessage?: string }, 'is_live')) throw error;
+        const records = await query('rest/v1/mw_video_live_sessions?status=eq.live&select=id,room_name,host_id,title,scope,status,started_at&order=started_at.desc&limit=100');
+        return records.map((record: { status?: string }) => ({ ...record, is_live: record.status === 'live' }));
+      }
+    };
+    const liveRecord = async (room: string) => {
+      try {
+        const [record] = await query(`rest/v1/mw_video_live_sessions?room_name=eq.${encodeURIComponent(room)}&select=host_id,scope,is_live&limit=1`);
+        return record;
+      } catch (error) {
+        if (!isMissingLiveColumn(error as { code?: string; schemaMessage?: string }, 'is_live')) throw error;
+        const [record] = await query(`rest/v1/mw_video_live_sessions?room_name=eq.${encodeURIComponent(room)}&select=host_id,scope,status&limit=1`);
+        return record ? { ...record, is_live: record.status === 'live' } : null;
+      }
     };
     const account = authorization.startsWith('Bearer ') ? await query('auth/v1/user') : null;
     if (action !== 'discovery' && !account?.id) return json({ error: 'Sign in first.' }, 401);
     const service = new RoomServiceClient(serverUrl.replace('wss:', 'https:'), apiKey!, apiSecret!, { requestTimeout: 8, failover: false });
     if (action === 'discovery') {
-      const records = await query('rest/v1/mw_video_live_sessions?is_live=eq.true&select=id,room_name,host_id,host_name,title,scope,is_live,started_at&order=started_at.desc&limit=100');
+      const records = await liveDirectory();
       const follows = account ? await query(`rest/v1/mw_follows?follower_id=eq.${account.id}&select=following_id`) : [];
       const allowed = records.filter((record: { scope: string; host_id: string }) => ['public', 'everyone'].includes(record.scope) || record.host_id === account?.id || record.scope === 'followers' && follows.some((follow: { following_id: string }) => follow.following_id === record.host_id));
       if (!allowed.length) return json({ sessions: [] });
@@ -77,7 +109,7 @@ export async function milkywayToken(request: Request) {
         canPublish = true;audioOnly = !(call.offer?.callType === 'video' || call.offer?.mode === 'video' || call.offer?.videoEnabled === true);
       } else {
         if (roomName.startsWith('mw-call-')) return json({ error: 'Call rooms require call authorization.' }, 403);
-        const [record] = await query(`rest/v1/mw_video_live_sessions?room_name=eq.${encodeURIComponent(roomName)}&select=host_id,scope,is_live&limit=1`);
+        const record = await liveRecord(roomName);
         if (!record?.is_live) return json({ error: 'This Live session is no longer available.' }, 404);
         const isHost = record.host_id === account.id;
         if (body.role === 'host' && !isHost) return json({ error: 'Only the host can broadcast.' }, 403);

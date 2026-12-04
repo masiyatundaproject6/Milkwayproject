@@ -521,6 +521,10 @@ select public.mw_repair_add('mw_dm_ephemeral_payloads', 'created_at', 'timestamp
 select public.mw_repair_key('mw_dm_ephemeral_payloads', array['id']);
 select public.mw_repair_key('mw_dm_ephemeral_payloads', array['message_id']);
 
+-- The live-session table is provisioned separately from this migration set.
+select public.mw_repair_add('mw_video_live_sessions', 'host_name', 'text', 'text');
+select public.mw_repair_add('mw_video_live_sessions', 'is_live', 'boolean', 'boolean');
+
 -- ---------------------------------------------------------------------------------------------------------------
 -- 3. Carry legacy data over and stop legacy NOT NULL columns from blocking new rows
 -- ---------------------------------------------------------------------------------------------------------------
@@ -1628,6 +1632,30 @@ grant execute on function public.mw_group_remove_member(uuid, uuid, boolean) to 
 grant execute on function public.mw_group_unblock(uuid, uuid) to authenticated;
 grant execute on function public.mw_group_leave(uuid) to authenticated;
 grant execute on function public.mw_group_delete(uuid) to authenticated;
+
+notify pgrst, 'reload schema';
+
+-- ===============================================================================================================
+-- supabase/migrations/20261104_milkyway_live_session_schema_compat.sql
+-- ===============================================================================================================
+alter table if exists public.mw_video_live_sessions add column if not exists host_name text;
+alter table if exists public.mw_video_live_sessions add column if not exists is_live boolean;
+
+do $$
+begin
+  if to_regclass('public.mw_video_live_sessions') is not null then
+    if exists (
+      select 1 from information_schema.columns
+      where table_schema = 'public' and table_name = 'mw_video_live_sessions' and column_name = 'status'
+    ) then
+      execute 'update public.mw_video_live_sessions set is_live = (lower(status::text) = ''live'')';
+    end if;
+    update public.mw_video_live_sessions set is_live = false where is_live is null;
+    alter table public.mw_video_live_sessions alter column is_live set default false;
+    alter table public.mw_video_live_sessions alter column is_live set not null;
+  end if;
+end
+$$;
 
 notify pgrst, 'reload schema';
 

@@ -44,6 +44,14 @@ export const isMissingTable = (error, table) => {
       || ['42P01', 'PGRST205'].includes(String(error?.code || ''))));
 };
 
+export const isMissingColumn = (error, column) => {
+  const name = String(column || '').trim().toLowerCase();
+  const message = `${error?.message || ''} ${error?.details || ''}`.toLowerCase();
+  return Boolean(name && message.includes(name)
+    && (['42703', 'PGRST204', 'PGRST100'].includes(String(error?.code || ''))
+      || /schema cache|does not exist|could not find.*column/i.test(message)));
+};
+
 const projectRef = new URL(config.supabase.url).hostname.split('.')[0];
 const SESSION_KEY = `sb-${projectRef}-auth-token`;
 const NATIVE_OAUTH_CALLBACK = 'com.masiyatunda.milkyway://auth/callback';

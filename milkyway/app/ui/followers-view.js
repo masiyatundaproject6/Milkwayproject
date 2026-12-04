@@ -6,6 +6,7 @@ import { profiles } from '../data/profiles.js';
 import { presence } from '../data/presence.js';
 import { loadSuggestions } from '../data/promoted.js';
 import { actions } from '../data/feed.js';
+import { isLiveSession, withLiveStatusFallback } from '../data/live.js';
 import { safePublicText } from '../data/usernames.js';
 import { Sheet } from './sheet.js';
 import { avatar, h, icon, toast } from './dom.js';
@@ -443,11 +444,13 @@ export class FollowersView {
       profiles.prime(people);
 
       const liveResult = ids.length
-        ? await sb.from('mw_video_live_sessions').select('host_id,room_name,is_live').eq('is_live', true).in('host_id', ids).limit(100)
+        ? await withLiveStatusFallback(
+          () => sb.from('mw_video_live_sessions').select('host_id,room_name,is_live').eq('is_live', true).in('host_id', ids).limit(100),
+          () => sb.from('mw_video_live_sessions').select('host_id,room_name,status').eq('status', 'live').in('host_id', ids).limit(100))
         : { data: [], error: null };
       if (liveResult?.error && !isMissingTable(liveResult.error, 'mw_video_live_sessions')) console.warn('[connections] Could not load live status.', liveResult.error);
       this.liveRooms = new Map((Array.isArray(liveResult?.data) ? liveResult.data : [])
-        .filter(row => row?.is_live === true)
+        .filter(isLiveSession)
         .map(row => [String(row.host_id || ''), String(row.room_name || '')])
         .filter(([id, room]) => id && room));
 

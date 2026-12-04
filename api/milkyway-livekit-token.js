@@ -3,7 +3,7 @@
 // tokens are signed right here with the same credentials the Live room API uses for guest seats and moderation.
 // Everything else (calls, conversation rooms) and sites without those settings go through the Supabase
 // livekit-token Edge Function as before.
-import { authenticate, SUPABASE } from './_lib/supa.js';
+import { authenticate, SUPABASE, isMissingColumn } from './_lib/supa.js';
 import { livekitUrl, livekitUsable, accessToken, closeRoom, CAMERA, MIC } from './_lib/livekit.js';
 
 function getSupabaseConfig(req) {
@@ -20,6 +20,17 @@ function getSupabaseConfig(req) {
 
 const LIVE_ROOM = /^mw-(audio|video)-live-[a-f0-9-]{36}$/i;
 const CALL_ROOM = /^mw-conversation-(audio|video)-([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/i;
+
+async function getLiveRecord(ctx, room) {
+  try {
+    const [record] = await ctx.rest(`mw_video_live_sessions?room_name=eq.${encodeURIComponent(room)}&select=host_id,scope,is_live&limit=1`);
+    return record || null;
+  } catch (error) {
+    if (!isMissingColumn(error, 'is_live')) throw error;
+    const [record] = await ctx.rest(`mw_video_live_sessions?room_name=eq.${encodeURIComponent(room)}&select=host_id,scope,status&limit=1`);
+    return record ? { ...record, is_live: record.status === 'live' } : null;
+  }
+}
 
 async function removedFromLive(url, apiKey, authorization, body) {
   const room = typeof body?.room === 'string' ? body.room : typeof body?.roomName === 'string' ? body.roomName : '';
@@ -46,8 +57,8 @@ async function liveToken(req, res, body) {
   const role = body.role === 'host' ? 'host' : 'viewer';
   const enc = encodeURIComponent;
   try {
-    const [[record], [settingsRow], [member], [profile]] = await Promise.all([
-      ctx.rest(`mw_video_live_sessions?room_name=eq.${enc(room)}&select=host_id,scope,is_live&limit=1`).then(rows => rows || []),
+    const [record, [settingsRow], [member], [profile]] = await Promise.all([
+      getLiveRecord(ctx, room),
       ctx.rest(`mw_live_room_settings?room_name=eq.${enc(room)}&select=settings&limit=1`).then(rows => rows || []).catch(() => []),
       ctx.rest(`mw_live_room_members?room_name=eq.${enc(room)}&user_id=eq.${me}&select=state,host_muted&limit=1`).then(rows => rows || []).catch(() => []),
       ctx.rest(`mw_profiles?id=eq.${me}&select=display_name,username,avatar_url&limit=1`).then(rows => rows || []).catch(() => []),

@@ -17,6 +17,13 @@ export const isUuid = value => typeof value === 'string' && UUID.test(value);
 
 /** True when Supabase answered "function/table/column not found": the repair SQL (supabase/milkyway-schema-repair.sql) is not applied yet. */
 export const isMissingSchema = error => /could not find the (function|table)|schema cache|does not exist/i.test(String(error?.message || ''));
+export const isMissingColumn = (error, column) => {
+  const name = String(column || '').trim().toLowerCase();
+  const message = `${error?.message || ''} ${error?.details || ''}`.toLowerCase();
+  return Boolean(name && message.includes(name)
+    && (['42703', 'PGRST204', 'PGRST100'].includes(String(error?.code || ''))
+      || /schema cache|does not exist|could not find.*column/i.test(message)));
+};
 
 /** The registered owner account: always an administrator once its email is confirmed (same rule as mw_is_admin()). */
 export const OWNER_EMAIL = 'masiyatunda@gmail.com';
