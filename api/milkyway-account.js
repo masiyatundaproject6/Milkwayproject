@@ -345,7 +345,13 @@ export default route({
 
   'admin-lives': async ({ ctx }) => {
     await requireOwner(ctx);
-    const rows = await ctx.rest('mw_video_live_sessions?select=id,room_name,host_id,title,scope,is_live,created_at&is_live=eq.true&order=created_at.desc&limit=50');
+    let rows;
+    try {
+      rows = await ctx.rest('mw_video_live_sessions?select=id,room_name,host_id,title,scope,is_live,created_at&is_live=eq.true&order=created_at.desc&limit=50');
+    } catch (error) {
+      if (isMissingSchema(error) && /mw_video_live_sessions/i.test(String(error?.message || ''))) return { lives: [] };
+      throw error;
+    }
     const hosts = [...new Set((rows || []).map(row => row.host_id).filter(isUuid))];
     const profiles = hosts.length ? await ctx.rest(`mw_profiles?select=id,display_name,username,avatar_url&id=${inList(hosts)}`).catch(() => []) : [];
     const byId = new Map((profiles || []).map(row => [row.id, row]));

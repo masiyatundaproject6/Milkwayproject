@@ -3,12 +3,12 @@
 //  - Leaving the screen rewinds it, so coming back starts from the top like TikTok.
 //  - Bandwidth: sources are attached only near the viewport (see `source()`); far videos have no src at all.
 //  - The tab going to the background pauses everything; coming back resumes the visible one.
-//  - Sound: autoplay starts muted (browser policy); one tap anywhere unmutes for the whole session.
+//  - Sound: try unmuted playback first; if autoplay policy blocks it, fall back to muted until the user unmutes.
 const THRESHOLD = 0.6;
 
 class Playback {
   constructor() {
-    this.muted = true;
+    this.muted = false;
     this.userPaused = new WeakSet();
     this.visible = new Set();
     this.observed = new Set();

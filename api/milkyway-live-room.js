@@ -1,4 +1,4 @@
-import { route, ApiError, requireUuid, isUuid } from './_lib/supa.js';
+import { route, ApiError, requireUuid, isUuid, isMissingSchema } from './_lib/supa.js';
 import { LIVE_DEFAULTS as DEFAULTS, loadLiveSettings as loadSettings } from './_lib/live-policy.js';
 import { livekit, livekitConfigured, retryRoomCleanups, closeRoom, CAMERA, MIC } from './_lib/livekit.js';
 
@@ -445,7 +445,14 @@ async function handle({ ctx, body, method }) {
 const LIVE_SELECT = 'id,room_name,host_id,host_name,title,scope,is_live,started_at';
 const STARTING_MS = 90_000;
 async function lives({ ctx }) {
-  const rows = (await ctx.rest(`mw_video_live_sessions?is_live=eq.true&select=${LIVE_SELECT}&order=started_at.desc&limit=60`)) || [];
+  let rows;
+  try {
+    rows = await ctx.rest(`mw_video_live_sessions?is_live=eq.true&select=${LIVE_SELECT}&order=started_at.desc&limit=60`);
+  } catch (error) {
+    if (isMissingSchema(error) && /mw_video_live_sessions/i.test(String(error?.message || ''))) return { sessions: [], verified: false };
+    throw error;
+  }
+  rows = Array.isArray(rows) ? rows : [];
   const named = rows.filter(row => ROOM.test(row.room_name || ''));
   if (!named.length || !livekitConfigured(ctx.env)) return { sessions: named.map(row => ({ ...row, viewer_count: null })), verified: false };
   let rooms;

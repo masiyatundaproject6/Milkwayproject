@@ -36,6 +36,14 @@ import { loadSupabase } from './sdk.js';
 
 export const AUTHENTICATION_REQUIRED_EVENT = 'mw:authentication-required';
 
+export const isMissingTable = (error, table) => {
+  const name = String(table || '').trim().toLowerCase();
+  const message = String(error?.message || '').toLowerCase();
+  return Boolean(name && message.includes(name)
+    && (/could not find the table|schema cache|does not exist/i.test(message)
+      || ['42P01', 'PGRST205'].includes(String(error?.code || ''))));
+};
+
 const projectRef = new URL(config.supabase.url).hostname.split('.')[0];
 const SESSION_KEY = `sb-${projectRef}-auth-token`;
 const NATIVE_OAUTH_CALLBACK = 'com.masiyatunda.milkyway://auth/callback';

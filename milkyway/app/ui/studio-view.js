@@ -1,6 +1,6 @@
 import { config } from '../config.js';
 import { t } from '../core/i18n.js';
-import { api, auth, supabase } from '../core/net.js';
+import { api, auth, isMissingTable, supabase } from '../core/net.js';
 import { actions } from '../data/feed.js';
 import { ago, count, formatDateTime, h, toast } from './dom.js';
 
@@ -80,7 +80,8 @@ export class StudioView {
       sb.from('mw_video_live_sessions').select('id,room_name,is_live,started_at,ended_at')
         .eq('host_id', auth.userId).order('started_at', { ascending: false }).limit(30),
     ]);
-    for (const result of [postResult, followerResult, followingResult, liveResult]) if (result.error) throw result.error;
+    for (const result of [postResult, followerResult, followingResult]) if (result.error) throw result.error;
+    if (liveResult.error && !isMissingTable(liveResult.error, 'mw_video_live_sessions')) throw liveResult.error;
     const posts = postResult.data || [];
     const postIds = posts.map(post => post.id);
     let likes = 0, comments = 0, views = 0;
@@ -97,7 +98,7 @@ export class StudioView {
       comments = commentResult.count || 0;
       views = viewResult.count || 0;
     }
-    const live = liveResult.data || [];
+    const live = Array.isArray(liveResult.data) ? liveResult.data : [];
     const activeLive = live.find(item => item.is_live);
     let liveViewers = 0, liveGuests = 0;
     if (activeLive) {
@@ -236,8 +237,8 @@ export class StudioView {
     const { data, error } = await sb.from('mw_video_live_sessions')
       .select('id,title,room_name,is_live,started_at,ended_at')
       .eq('host_id', auth.userId).order('started_at', { ascending: false }).limit(30);
-    if (error) throw error;
-    const sessions = data || [];
+    if (error && !isMissingTable(error, 'mw_video_live_sessions')) throw error;
+    const sessions = Array.isArray(data) ? data : [];
     content.replaceChildren(
       h('div', { class: 'mw-studio-section-head' },
         h('div', {}, h('h3', {}, t('studioLive')), h('p', { class: 'muted' }, t('studioLiveHint'))),

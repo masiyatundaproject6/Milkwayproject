@@ -77,7 +77,7 @@ test('sign-in keeps stored sessions, bypasses cached Supabase responses, and dis
   assert.match(cache, /request\.headers\.has\('apikey'\)/);
   assert.match(cache, /const supabaseServiceRequest = address\.hostname\.endsWith\('\.supabase\.co'\)/);
   assert.match(cache, /SUPABASE_SDK\.test\(address\.pathname\)\) event\.respondWith\(freshAsset\(event, cdn\)\)/);
-  assert.match(worker, /milkyway-v258-media-downloads/);
+  assert.match(worker, /milkyway-v259-orbit-audio-wait-overlay/);
   assert.match(worker, /fetch\(event\.request, \{ cache: 'no-cache' \}\)/);
 });
 
@@ -99,8 +99,24 @@ test('device tiers and responsive shells cover phone, tablet, and desktop layout
   assert.match(styles, /html\[data-device="tablet"\] \.sheet-layer \.sheet:not\(\.profile-sheet-fullscreen\)/);
   assert.match(styles, /html\[data-device="desktop"\] \.bottombar/);
   assert.match(styles, /html\[data-device="desktop"\] \.call-local/);
-  assert.match(worker, /milkyway-v258-media-downloads/);
-  assert.match(worker, /app\/app\.css\?v=38/);
+  assert.match(worker, /milkyway-v259-orbit-audio-wait-overlay/);
+  assert.match(worker, /app\/app\.css\?v=39/);
+});
+
+test('Orbit video sound defaults to on and the processing logo stays in normal layout flow', () => {
+  const playback = readFileSync(new URL('../milkyway/app/ui/playback.js', import.meta.url), 'utf8');
+  const feed = readFileSync(new URL('../milkyway/app/ui/feed-view.js', import.meta.url), 'utf8');
+  const dom = readFileSync(new URL('../milkyway/app/ui/dom.js', import.meta.url), 'utf8');
+  const styles = readFileSync(new URL('../milkyway/app/app.css', import.meta.url), 'utf8');
+  assert.match(playback, /this\.muted = false/);
+  assert.match(playback, /error\?\.name === 'NotAllowedError' && !video\.muted[\s\S]*this\.setMuted\(true\)[\s\S]*video\.play\(\)\.catch/);
+  assert.match(feed, /playback\.setMuted\(!playback\.muted\)/);
+  assert.match(feed, /if \(playback\.muted\) \{ playback\.setMuted\(false\); if \(video\.paused\) playback\.toggle\(video\); return; \}/);
+  assert.match(dom, /h\('div', \{ class: 'mw-wait-brand' \}, brandMark\('wait'\)\)/);
+  assert.doesNotMatch(dom, /brandMark\('wait'\), h\('strong', \{\}, 'MilkyWay'\)/);
+  assert.match(styles, /\.mw-wait-overlay \{[^}]*isolation: isolate[^}]*overflow-y: auto/);
+  assert.match(styles, /\.mw-wait-card \{[^}]*position: relative; z-index: 1/);
+  assert.match(styles, /\.mw-wait-brand \.mw-mark--wait \{[^}]*position: relative;[^}]*inset: auto/);
 });
 
 test('Android Google OAuth uses an in-app Custom Tab and returns through the deep link', () => {
@@ -1235,7 +1251,7 @@ test('Orbit feed subscribes to global post changes and Supabase publishes mw_pos
   assert.match(cache, /fetch\(request, \{ cache: 'no-cache' \}\)[\s\S]*try \{\s*return await refresh\(\);\s*\} catch \{\s*return saved \|\|/);
   assert.doesNotMatch(worker, /savedVideo|VIDEO_CACHES|mw-reconnect|caches\.open\('mw-media-v1'\)/);
   assert.match(worker, /directMedia:\s*true/);
-  assert.match(worker, /milkyway-v258-media-downloads/);
+  assert.match(worker, /milkyway-v259-orbit-audio-wait-overlay/);
 });
 
 test('DM call schema migration repairs call columns and reloads PostgREST schema', () => {
@@ -1699,6 +1715,56 @@ test('LIVE hidden-tab lifecycle rests viewers and preserves active hosts for ret
   assert.match(index, /app\/app\.css\?v=30/);
   assert.match(worker, /milkyway-v241-guest-view-only/);
   assert.match(worker, /app\/app\.css\?v=30/);
+});
+
+test('LIVE directory handles missing and empty session tables without swallowing other errors', async () => {
+  const net = readFileSync(new URL('../milkyway/app/core/net.js', import.meta.url), 'utf8');
+  const studio = readFileSync(new URL('../milkyway/app/ui/studio-view.js', import.meta.url), 'utf8');
+  const followers = readFileSync(new URL('../milkyway/app/ui/followers-view.js', import.meta.url), 'utf8');
+  assert.match(net, /export const isMissingTable = \(error, table\) =>/);
+  assert.match(net, /message\.includes\(name\)[\s\S]*42P01[\s\S]*PGRST205/);
+  assert.match(studio, /isMissingTable\(liveResult\.error, 'mw_video_live_sessions'\)/);
+  assert.match(studio, /isMissingTable\(error, 'mw_video_live_sessions'\)/);
+  assert.match(followers, /!isMissingTable\(liveResult\?\.error, 'mw_video_live_sessions'\)/);
+
+  const originalFetch = globalThis.fetch;
+  const readDirectory = async response => {
+    globalThis.fetch = async input => {
+      if (String(input).includes('/rest/v1/mw_video_live_sessions?')) return response;
+      throw new Error(`Unexpected LIVE directory request: ${input}`);
+    };
+    let status = 200, payload;
+    const result = {
+      headersSent: false,
+      setHeader() { return result; },
+      status(code) { status = code; return result; },
+      json(value) { payload = value; result.headersSent = true; return result; },
+    };
+    await liveRoom({
+      method: 'GET',
+      headers: { authorization: '', apikey: 'test-public-key' },
+      query: { action: 'lives' },
+      body: {},
+    }, result);
+    return { status, payload };
+  };
+  try {
+    const missing = await readDirectory(new Response(JSON.stringify({
+      code: 'PGRST205',
+      message: "Could not find the table 'public.mw_video_live_sessions' in the schema cache",
+    }), { status: 404 }));
+    assert.equal(missing.status, 200);
+    assert.deepEqual(missing.payload, { sessions: [], verified: false });
+
+    const empty = await readDirectory(new Response('[]', { status: 200 }));
+    assert.equal(empty.status, 200);
+    assert.deepEqual(empty.payload, { sessions: [], verified: false });
+
+    const denied = await readDirectory(new Response(JSON.stringify({ message: 'permission denied' }), { status: 403 }));
+    assert.equal(denied.status, 403);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
 
 test('LIVE settings persist guest slots and featured host backgrounds with schema repair', async () => {
